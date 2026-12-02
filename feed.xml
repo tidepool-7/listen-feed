@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel>
+<title>Listen</title>
+<link>https://werdna303.github.io/listen-feed/</link>
+<language>en-ca</language>
+<description>Half-hour teaching episodes for morning runs.</description>
+<itunes:author>Listen</itunes:author>
+<itunes:explicit>false</itunes:explicit>
+<itunes:block>Yes</itunes:block>
+<itunes:image href="https://werdna303.github.io/listen-feed/cover.jpg"/>
+<image><url>https://werdna303.github.io/listen-feed/cover.jpg</url><title>Listen</title><link>https://werdna303.github.io/listen-feed/</link></image>
+<itunes:category text="Education"/>
+<item>
+<title>The Day Is Not Done. All-or-Nothing Thinking and How to Restart at 10 Minutes In</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/the-day-is-not-done-all-or-nothing-thinking-and-how-to-restart-at-10-m.mp3" length="12810285" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-the-day-is-not-done-all-or-nothing-thinking-and-how-to-restart-at-10-m</guid>
+<pubDate>Tue, 01 Dec 2026 01:36:01 -0000</pubDate>
+<itunes:duration>1601</itunes:duration>
+</item>
+<item>
+<title>Storage Built for Grabbing: The Design Ideas Behind a Quick-Access Closet</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/storage-built-for-grabbing-the-design-ideas-behind-a-quick-access-clos.mp3" length="11774061" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-storage-built-for-grabbing-the-design-ideas-behind-a-quick-access-clos</guid>
+<pubDate>Tue, 01 Dec 2026 01:11:51 -0000</pubDate>
+<itunes:duration>1471</itunes:duration>
+</item>
+<item>
+<title>Roasting, Teasing and a Critical Heart</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/roasting-teasing-and-a-critical-heart.mp3" length="12279789" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-roasting-teasing-and-a-critical-heart</guid>
+<pubDate>Sun, 29 Nov 2026 01:12:11 -0000</pubDate>
+<itunes:duration>1534</itunes:duration>
+</item>
+<item>
+<title>What builds up in your drain pipes (and whether Vaseline helps)</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/what-builds-up-in-your-drain-pipes-and-whether-vaseline-helps.mp3" length="11087085" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-what-builds-up-in-your-drain-pipes-and-whether-vaseline-helps</guid>
+<pubDate>Sat, 28 Nov 2026 01:09:30 -0000</pubDate>
+<itunes:duration>1385</itunes:duration>
+</item>
+<item>
+<title>200 IQ Pastoral Moves</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/200-iq-pastoral-moves.mp3" length="10632621" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-200-iq-pastoral-moves</guid>
+<pubDate>Fri, 27 Nov 2026 01:08:56 -0000</pubDate>
+<itunes:duration>1329</itunes:duration>
+</item>
+<item>
+<title>Self-Sabotage, Part 5: Hard, Vague, Boring</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/self-sabotage-part-5-hard-vague-boring.mp3" length="11533293" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-self-sabotage-part-5-hard-vague-boring</guid>
+<pubDate>Thu, 26 Nov 2026 01:11:17 -0000</pubDate>
+<itunes:duration>1441</itunes:duration>
+</item>
+<item>
+<title>Self-Sabotage, Part 4: Walking Back Into What Failed Before</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/self-sabotage-part-4-walking-back-into-what-failed-before.mp3" length="11325741" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-self-sabotage-part-4-walking-back-into-what-failed-before</guid>
+<pubDate>Wed, 25 Nov 2026 01:10:57 -0000</pubDate>
+<itunes:duration>1415</itunes:duration>
+</item>
+<item>
+<title>Self-Sabotage, Part 3: Procrastination Is a Feelings Problem</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/self-sabotage-part-3-procrastination-is-a-feelings-problem.mp3" length="10556013" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-self-sabotage-part-3-procrastination-is-a-feelings-problem</guid>
+<pubDate>Tue, 24 Nov 2026 01:08:13 -0000</pubDate>
+<itunes:duration>1319</itunes:duration>
+</item>
+<item>
+<title>Self-Sabotage, Part 2: Self-Handicapping</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/self-sabotage-part-2-self-handicapping.mp3" length="11034477" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-self-sabotage-part-2-self-handicapping</guid>
+<pubDate>Sun, 22 Nov 2026 01:09:19 -0000</pubDate>
+<itunes:duration>1379</itunes:duration>
+</item>
+<item>
+<title>Bumped Between Programs: How Often Does a Placement Actually Fit?</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/bumped-between-programs-how-often-does-a-placement-actually-fit.mp3" length="10536045" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-bumped-between-programs-how-often-does-a-placement-actually-fit</guid>
+<pubDate>Sat, 21 Nov 2026 01:08:36 -0000</pubDate>
+<itunes:duration>1316</itunes:duration>
+</item>
+<item>
+<title>Wait, Did I Already Tell You That?</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/wait-did-i-already-tell-you-that.mp3" length="9984045" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-wait-did-i-already-tell-you-that</guid>
+<pubDate>Fri, 20 Nov 2026 01:07:48 -0000</pubDate>
+<itunes:duration>1247</itunes:duration>
+</item>
+<item>
+<title>Why We Wreck Good Things: Self-Sabotage, Small and Big</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/why-we-wreck-good-things-self-sabotage-small-and-big.mp3" length="10479405" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-why-we-wreck-good-things-self-sabotage-small-and-big</guid>
+<pubDate>Thu, 19 Nov 2026 01:08:57 -0000</pubDate>
+<itunes:duration>1309</itunes:duration>
+</item>
+<item>
+<title>Does nagging ever work? When the heart underneath wants to please</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/does-nagging-ever-work-when-the-heart-underneath-wants-to-please.mp3" length="11247405" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-does-nagging-ever-work-when-the-heart-underneath-wants-to-please</guid>
+<pubDate>Wed, 18 Nov 2026 01:11:34 -0000</pubDate>
+<itunes:duration>1405</itunes:duration>
+</item>
+<item>
+<title>Rest in Hebrews, the rest that remains</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/rest-in-hebrews-the-rest-that-remains.mp3" length="10444077" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-rest-in-hebrews-the-rest-that-remains</guid>
+<pubDate>Tue, 17 Nov 2026 01:31:58 -0000</pubDate>
+<itunes:duration>1305</itunes:duration>
+</item>
+<item>
+<title>Can I actually sit down and teach my kids? The 12 minute lesson</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/can-i-actually-sit-down-and-teach-my-kids-the-12-minute-lesson.mp3" length="12130413" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-can-i-actually-sit-down-and-teach-my-kids-the-12-minute-lesson</guid>
+<pubDate>Mon, 16 Nov 2026 14:03:10 -0000</pubDate>
+<itunes:duration>1516</itunes:duration>
+</item>
+<item>
+<title>When a kid goes off, is there really nothing a teacher can do?</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/when-a-kid-goes-off-is-there-really-nothing-a-teacher-can-do.mp3" length="11053101" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-when-a-kid-goes-off-is-there-really-nothing-a-teacher-can-do</guid>
+<pubDate>Mon, 16 Nov 2026 13:39:58 -0000</pubDate>
+<itunes:duration>1381</itunes:duration>
+</item>
+<item>
+<title>What a report card comment actually does for a struggling kid</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/what-a-report-card-comment-actually-does-for-a-struggling-kid.mp3" length="11977581" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-what-a-report-card-comment-actually-does-for-a-struggling-kid</guid>
+<pubDate>Mon, 16 Nov 2026 13:18:46 -0000</pubDate>
+<itunes:duration>1497</itunes:duration>
+</item>
+<item>
+<title>Authority Without the Standoff</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/authority-without-the-standoff.mp3" length="11290029" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-authority-without-the-standoff</guid>
+<pubDate>Mon, 16 Nov 2026 12:55:35 -0000</pubDate>
+<itunes:duration>1411</itunes:duration>
+</item>
+<item>
+<title>Undivided Devotion, for a Married Man with a Full Calendar</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/undivided-devotion-for-a-married-man-with-a-full-calendar.mp3" length="11666349" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-undivided-devotion-for-a-married-man-with-a-full-calendar</guid>
+<pubDate>Mon, 16 Nov 2026 12:20:51 -0000</pubDate>
+<itunes:duration>1458</itunes:duration>
+</item>
+<item>
+<title>Slow to Anger, Steady in Body</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/slow-to-anger-steady-in-body.mp3" length="11006061" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-slow-to-anger-steady-in-body</guid>
+<pubDate>Mon, 16 Nov 2026 11:59:06 -0000</pubDate>
+<itunes:duration>1375</itunes:duration>
+</item>
+<item>
+<title>Grace That Doesn&#x27;t Slide (when &quot;it&#x27;s OK today&quot; becomes a pattern)</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/grace-that-doesn-t-slide-when-it-s-ok-today-becomes-a-pattern.mp3" length="11028141" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-grace-that-doesn-t-slide-when-it-s-ok-today-becomes-a-pattern</guid>
+<pubDate>Mon, 16 Nov 2026 11:38:29 -0000</pubDate>
+<itunes:duration>1378</itunes:duration>
+</item>
+<item>
+<title>Stand Like a Martial Artist, Body Language for When Someone Yells</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/stand-like-a-martial-artist-body-language-for-when-someone-yells.mp3" length="13185453" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-stand-like-a-martial-artist-body-language-for-when-someone-yells</guid>
+<pubDate>Mon, 16 Nov 2026 11:17:47 -0000</pubDate>
+<itunes:duration>1648</itunes:duration>
+</item>
+<item>
+<title>Why Airing Our Dirty Laundry Feels So Good</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/why-airing-our-dirty-laundry-feels-so-good.mp3" length="10415469" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-why-airing-our-dirty-laundry-feels-so-good</guid>
+<pubDate>Mon, 16 Nov 2026 10:53:09 -0000</pubDate>
+<itunes:duration>1301</itunes:duration>
+</item>
+<item>
+<title>How lobbying actually works in Canada</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/how-lobbying-actually-works-in-canada.mp3" length="12602157" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-how-lobbying-actually-works-in-canada</guid>
+<pubDate>Mon, 16 Nov 2026 03:38:18 -0000</pubDate>
+<itunes:duration>1575</itunes:duration>
+</item>
+<item>
+<title>How much money do you need to stop worrying about spending?</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/how-much-money-do-you-need-to-stop-worrying-about-spending.mp3" length="11896941" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-how-much-money-do-you-need-to-stop-worrying-about-spending</guid>
+<pubDate>Mon, 16 Nov 2026 03:13:26 -0000</pubDate>
+<itunes:duration>1487</itunes:duration>
+</item>
+<item>
+<title>One sentence for when small tasks feel heavy. What the research says about self talk</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/one-sentence-for-when-small-tasks-feel-heavy.mp3" length="11917677" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-one-sentence-for-when-small-tasks-feel-heavy</guid>
+<pubDate>Mon, 16 Nov 2026 02:49:52 -0000</pubDate>
+<itunes:duration>1489</itunes:duration>
+</item>
+<item>
+<title>Getting a stubborn kid across the line. The reluctant student, and the kid who won&#x27;t go out</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/getting-a-stubborn-kid-across-the-line.mp3" length="11737389" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-getting-a-stubborn-kid-across-the-line</guid>
+<pubDate>Mon, 16 Nov 2026 02:26:44 -0000</pubDate>
+<itunes:duration>1467</itunes:duration>
+</item>
+<item>
+<title>The ignored laws, part three. How Christ fulfils the law, and what that means on a Tuesday</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/the-ignored-laws-part-three.mp3" length="11600493" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-the-ignored-laws-part-three</guid>
+<pubDate>Mon, 16 Nov 2026 02:26:38 -0000</pubDate>
+<itunes:duration>1450</itunes:duration>
+</item>
+<item>
+<title>The ignored laws, part two. The strangest laws, and what they meant</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/the-ignored-laws-part-two.mp3" length="12311469" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-the-ignored-laws-part-two</guid>
+<pubDate>Mon, 16 Nov 2026 02:03:37 -0000</pubDate>
+<itunes:duration>1538</itunes:duration>
+</item>
+<item>
+<title>Influence in the classroom, part two. Getting the truth from a student</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/influence-in-the-classroom-part-two.mp3" length="11823981" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-influence-in-the-classroom-part-two</guid>
+<pubDate>Sun, 15 Nov 2026 22:28:55 -0000</pubDate>
+<itunes:duration>1477</itunes:duration>
+</item>
+<item>
+<title>Open loops, part four. One loop at a time</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/open-loops-part-four.mp3" length="11830317" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-open-loops-part-four</guid>
+<pubDate>Sun, 15 Nov 2026 21:58:08 -0000</pubDate>
+<itunes:duration>1478</itunes:duration>
+</item>
+<item>
+<title>Open loops, part three. Why the calendar makes things happen</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/open-loops-part-three.mp3" length="11809005" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-open-loops-part-three</guid>
+<pubDate>Sun, 15 Nov 2026 21:27:37 -0000</pubDate>
+<itunes:duration>1476</itunes:duration>
+</item>
+<item>
+<title>Open loops, part two. The task fills the time you give it</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/open-loops-part-two.mp3" length="12221805" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-open-loops-part-two</guid>
+<pubDate>Sun, 15 Nov 2026 20:56:55 -0000</pubDate>
+<itunes:duration>1527</itunes:duration>
+</item>
+<item>
+<title>The psychology of hosting</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/the-psychology-of-hosting.mp3" length="13106157" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-the-psychology-of-hosting</guid>
+<pubDate>Wed, 04 Nov 2026 13:41:06 -0000</pubDate>
+<itunes:duration>1638</itunes:duration>
+</item>
+<item>
+<title>The ignored laws, part one. Every law has a reason</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/the-ignored-laws-part-one.mp3" length="13953837" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-the-ignored-laws-part-one</guid>
+<pubDate>Wed, 04 Nov 2026 13:41:05 -0000</pubDate>
+<itunes:duration>1744</itunes:duration>
+</item>
+<item>
+<title>The AI temptation for teachers</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/the-ai-temptation-for-teachers.mp3" length="12675117" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-the-ai-temptation-for-teachers</guid>
+<pubDate>Wed, 04 Nov 2026 13:41:04 -0000</pubDate>
+<itunes:duration>1584</itunes:duration>
+</item>
+<item>
+<title>Open loops, part one. Why unfinished things nag at you</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/open-loops-part-one.mp3" length="12531693" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-open-loops-part-one</guid>
+<pubDate>Wed, 04 Nov 2026 13:41:02 -0000</pubDate>
+<itunes:duration>1566</itunes:duration>
+</item>
+<item>
+<title>Influence in the classroom, part one. Framing, anchoring and authority</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/influence-in-the-classroom-part-one.mp3" length="13742829" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-influence-in-the-classroom-part-one</guid>
+<pubDate>Wed, 04 Nov 2026 13:41:01 -0000</pubDate>
+<itunes:duration>1717</itunes:duration>
+</item>
+<item>
+<title>The forgetting curve and retrieval practice</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/the-forgetting-curve-and-retrieval-practice.mp3" length="13014573" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-the-forgetting-curve-and-retrieval-practice</guid>
+<pubDate>Wed, 04 Nov 2026 11:38:13 -0000</pubDate>
+<itunes:duration>1626</itunes:duration>
+</item>
+<item>
+<title>Teenage sleep and the shifted body clock</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/teenage-sleep-and-the-shifted-body-clock.mp3" length="12525165" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-teenage-sleep-and-the-shifted-body-clock</guid>
+<pubDate>Wed, 04 Nov 2026 11:38:12 -0000</pubDate>
+<itunes:duration>1565</itunes:duration>
+</item>
+<item>
+<title>Switching off after school</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/switching-off-after-school.mp3" length="12309741" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-switching-off-after-school</guid>
+<pubDate>Wed, 04 Nov 2026 11:38:11 -0000</pubDate>
+<itunes:duration>1538</itunes:duration>
+</item>
+<item>
+<title>How long a habit really takes</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/how-long-a-habit-really-takes.mp3" length="12460269" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-how-long-a-habit-really-takes</guid>
+<pubDate>Wed, 04 Nov 2026 11:38:09 -0000</pubDate>
+<itunes:duration>1557</itunes:duration>
+</item>
+<item>
+<title>Defaults and paying yourself first</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://werdna303.github.io/listen-feed/episodes/defaults-and-paying-yourself-first.mp3" length="12327405" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-defaults-and-paying-yourself-first</guid>
+<pubDate>Wed, 04 Nov 2026 11:38:08 -0000</pubDate>
+<itunes:duration>1540</itunes:duration>
+</item>
+</channel>
+</rss>
