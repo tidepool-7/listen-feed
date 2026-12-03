@@ -1,6 +1,6 @@
 """Build feed.xml for the Listen podcast from episodes/*.mp3, with titles from titles.json.
 Transcripts are deliberately NOT published (privacy); descriptions are a fixed line.
-Usage: python3 build_feed.py BASE_URL   e.g. https://werdna303.github.io/listen-feed/"""
+Usage: python3 build_feed.py BASE_URL   e.g. https://tidepool-7.github.io/listen-feed/"""
 import sys, os, re, subprocess, email.utils, html, json
 base = sys.argv[1].rstrip('/') + '/'
 here = os.path.dirname(os.path.abspath(__file__))
