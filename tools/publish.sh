@@ -3,7 +3,7 @@
 # Privacy: only audio + titles go public. Transcripts never get committed.
 set -e
 cd "$(dirname "$0")/.."
-BASE=https://werdna303.github.io/listen-feed/
+BASE=https://tidepool-7.github.io/listen-feed/
 for f in inbox/*.txt; do
   [ -e "$f" ] || { echo "inbox empty"; exit 0; }
   title=$(head -1 "$f" | sed 's/^Listen\. *//; s/[.?!]*$//')
