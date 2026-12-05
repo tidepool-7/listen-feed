@@ -57,7 +57,9 @@ IMAP is used to read mail. The workflow does not delete mail. It may add or remo
 - `Read-aloud-published` — handled (spoken, or skipped because it was not free to read).
 - `Read-aloud-held` — the text hit the name scrub.
 
-Gmail creates a label the first time the workflow applies it.
+The workflow creates `Listen-published`, `Listen-held`, `Read-aloud-published`, and `Read-aloud-held` if they are missing. It does not create `Listen` or `Read aloud`. If one of those two is missing, that queue is treated as empty. Gmail's search treats a missing label as "every message", so the workflow checks the label list before it searches.
+
+Listen mail is taken only when it arrived at 2026-12-05 20:00 UTC or later, unless you run with force. Anything whose title is already in the Listen feed is skipped either way, so episodes already published are not made again. Read-aloud mail is also refused, and nothing from that side is published, if more than 50 messages match.
 
 ### Listen mail
 

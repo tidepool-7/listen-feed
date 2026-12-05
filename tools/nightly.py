@@ -7,6 +7,7 @@ items, and the read-aloud path are not printed.
   python3 tools/nightly.py --dry-run  # count the queues, change nothing
 """
 import argparse
+import html
 import json
 import os
 import re
@@ -24,6 +25,12 @@ from gmail_client import (
     QUERY_LISTEN_READY,
     QUERY_LISTEN_REQUEST,
     QUERY_READ_ALOUD,
+    READALOUD_MAIL_LIMIT,
+    SOURCE_LABEL_LISTEN,
+    SOURCE_LABEL_READ_ALOUD,
+    has_label,
+    keep_listen,
+    norm_title,
     parse_request,
     private_summary,
     public_summary,
@@ -149,6 +156,7 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
         "readaloud_published": 0,
         "readaloud_skipped": 0,
         "readaloud_held": 0,
+        "readaloud_aborted": 0,
     }
     notes = []  # private email only
 
@@ -165,11 +173,20 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
 
     listen_items = []
     email_items = []
+    read_mail_count = 0
+    read_label_missing = False
+    read_aborted = False
     if gmail is not None:
         try:
-            # Dry counts are already Items. Live read-aloud rows are dicts and
-            # only that branch may build email_items from them.
-            listen_items, email_items = _load_mailbox(gmail, dry)
+            gmail.ensure_pipeline_labels()
+            if do_listen:
+                listen_items = _gather_listen(
+                    gmail, options.force, _published_titles(ROOT), dry, today, quota, stats,
+                )
+            if do_read:
+                email_items, read_mail_count, read_label_missing, read_aborted = _gather_readaloud_mail(
+                    gmail, dry,
+                )
         except GmailError as exc:
             log(exc.public_message)
             stats["listen_stopped"] = 1
@@ -177,14 +194,18 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
     else:
         log("gmail not configured")
 
-    if do_listen:
+    if do_listen and (gmail is None or not dry):
         _run_listen(
             options, gmail, client, tts, probe, concat, today, quota, stats, notes, listen_items, dry,
         )
     if do_read:
-        _run_readaloud(
+        outcome = _run_readaloud(
             options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
+            mail_count=read_mail_count, label_missing=read_label_missing, aborted=read_aborted,
         )
+        if outcome == "aborted":
+            stats["readaloud_aborted"] = 1
+            notes.append("Read-aloud mail was over the safety limit and was not read.")
 
     log(public_summary(stats))
     if not dry and gmail is not None and _should_mail(stats):
@@ -196,39 +217,129 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
     if not dry:
         _save(QUOTA_PATH, quota)
         _save(SEEN_PATH, {"ids": sorted(seen)})
-    return 0 if not stats["listen_stopped"] else 1
+    if stats["listen_stopped"] or stats["readaloud_aborted"]:
+        return 1
+    return 0
 
 
 def _should_mail(stats):
     return any(stats.values())
 
 
-def _load_mailbox(gmail, dry):
-    """Return (listen dicts, read-aloud Items).
+def _published_titles(repo):
+    """Titles already on the Listen feed. Channel title is ignored."""
+    found = set()
+    titles_path = os.path.join(repo, "titles.json")
+    if os.path.exists(titles_path):
+        with open(titles_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        for value in data.values():
+            token = norm_title(str(value))
+            if token:
+                found.add(token)
+    feed_path = os.path.join(repo, "feed.xml")
+    if os.path.exists(feed_path):
+        with open(feed_path, encoding="utf-8") as fh:
+            text = fh.read()
+        for match in re.finditer(r"<item>.*?<title>(.*?)</title>", text, re.S):
+            token = norm_title(html.unescape(match.group(1)))
+            if token:
+                found.add(token)
+    return found
 
-    A dry run must not touch the live-only row list. That list does not exist
-    on the dry path, and converting the dry Items again would drop the count.
+
+def _listen_title(subject, kind):
+    if kind == "request":
+        return re.sub(r"(?i)^listen request:\s*", "", subject or "").strip()
+    return re.sub(r"(?i)^listen:\s*", "", subject or "").strip()
+
+
+def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats):
+    """Header-only Listen queue. Old mail and titles already on the feed are dropped.
+
+    Bodies are fetched only for a live batch, after this filter.
     """
+    names = gmail.ensure_pipeline_labels()
+    request_uids = list(gmail.search(QUERY_LISTEN_REQUEST))
+    if has_label(names, SOURCE_LABEL_LISTEN):
+        ready_uids = list(gmail.search(QUERY_LISTEN_READY))
+        ready_missing = False
+    else:
+        ready_uids = []
+        ready_missing = True
+    kind_of = {}
+    order = []
+    for uid in request_uids:
+        if uid not in kind_of:
+            order.append(uid)
+            kind_of[uid] = "request"
+    for uid in ready_uids:
+        if uid not in kind_of:
+            order.append(uid)
+            kind_of[uid] = "script"
+    headers = gmail.fetch_headers(order) if order else {}
+    kept = []
+    before = on_feed = 0
+    for uid in order:
+        meta = headers.get(str(uid)) or headers.get(uid) or {}
+        when = meta.get("date")
+        subject = meta.get("subject") or ""
+        decision = keep_listen(when, _listen_title(subject, kind_of[uid]), feed_titles, force)
+        if decision == "before-cutoff":
+            before += 1
+            continue
+        if decision == "on-feed":
+            on_feed += 1
+            continue
+        stamp = int(when.timestamp()) if when is not None else 0
+        kept.append({
+            "uid": uid,
+            "message_id": uid,
+            "kind": kind_of[uid],
+            "date": stamp,
+            "subject": subject,
+            "dry": True,
+        })
+    limit = slots_remaining(quota, today, force=force)
+    take = len(select_batch(kept, limit))
+    prefix = "dry-run " if dry else ""
+    missing = " label-missing" if ready_missing else ""
+    log(
+        f"{prefix}listen queue {len(kept)} would take {take} "
+        f"request {len(request_uids)} ready {len(ready_uids)}{missing} "
+        f"before-cutoff {before} already-on-feed {on_feed}"
+    )
+    stats["listen_left"] = max(0, len(kept) - take)
     if dry:
-        return _dry_counts(gmail)
-    listen_items, email_rows = gmail.queue()
-    return listen_items, [_email_item(row) for row in email_rows]
+        return kept
+    full = []
+    for item in select_batch(kept, limit):
+        fetched = gmail.fetch(item["uid"])
+        fetched["kind"] = item["kind"]
+        fetched["date"] = item["date"]
+        fetched["message_id"] = fetched.get("message_id") or item["uid"]
+        full.append(fetched)
+    return full
 
 
-def _dry_counts(gmail):
-    """Count without downloading bodies."""
-    requests = gmail.search(QUERY_LISTEN_REQUEST)
-    scripts = gmail.search(QUERY_LISTEN_READY)
-    reads = gmail.search(QUERY_READ_ALOUD)
-    # Placeholders carry only a date so the queue math can run. No subjects.
-    listen = [{"kind": "request", "date": index, "uid": uid, "message_id": uid, "dry": True}
-              for index, uid in enumerate(requests)]
-    listen += [{"kind": "script", "date": index, "uid": uid, "message_id": uid, "dry": True}
-               for index, uid in enumerate(scripts)]
-    email_items = []
-    for uid in reads:
-        email_items.append(Item("gmail", "Email", "gmail://" + uid, "email", from_email=True))
-    return listen, email_items
+def _gather_readaloud_mail(gmail, dry):
+    """Read-aloud mail, or an empty queue when its label does not exist.
+
+    Returns (items, count, label_missing, aborted). A count over the sanity
+    limit aborts. Bodies are not fetched on a dry run or after an abort.
+    """
+    names = gmail.ensure_pipeline_labels()
+    if not has_label(names, SOURCE_LABEL_READ_ALOUD):
+        return [], 0, True, False
+    uids = list(gmail.search(QUERY_READ_ALOUD))
+    if len(uids) > READALOUD_MAIL_LIMIT:
+        return [], len(uids), False, True
+    if dry:
+        return [], len(uids), False, False
+    items = []
+    for uid in uids:
+        items.append(_email_item(gmail.fetch(uid)))
+    return items, len(uids), False, False
 
 
 def _run_listen(options, gmail, client, tts, probe, concat, today, quota, stats, notes, items, dry):
@@ -238,7 +349,6 @@ def _run_listen(options, gmail, client, tts, probe, concat, today, quota, stats,
             items = [item for item in items if item.get("kind") != "request"]
     limit = slots_remaining(quota, today, force=options.force)
     batch = select_batch(items, limit)
-    stats["listen_left"] = max(0, len(items) - len(batch))
     if dry:
         log(f"dry-run listen queue {len(items)} would take {len(batch)}")
         return
@@ -379,7 +489,11 @@ def _email_item(row):
     return item
 
 
-def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, dry):
+def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
+                   mail_count=0, label_missing=False, aborted=False):
+    if aborted:
+        log(f"read-aloud aborted: mail {mail_count} over limit {READALOUD_MAIL_LIMIT}")
+        return "aborted"
     secret = os.environ.get("READALOUD_PATH_SECRET", "")
     if not dry and not valid_secret(secret):
         log("read-aloud skipped: path secret missing or invalid")
@@ -390,8 +504,13 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
         log("read-aloud skipped: sources config unreadable")
         return
     fetch = fetch or __import__("readaloud").http_get
+    prefix = "dry-run " if dry else ""
+    if label_missing:
+        log(f"{prefix}readaloud mail 0 label-missing")
+    else:
+        log(f"{prefix}readaloud mail {mail_count}")
     if dry:
-        count = len(email_items)
+        count = 0 if label_missing else mail_count
         for source in config["sources"]:
             if not source.get("enabled", True):
                 continue
@@ -400,10 +519,11 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             except RuntimeError:
                 log(f"read-aloud source unavailable: {source['id']}")
                 continue
+            log(f"dry-run readaloud source {source['id']} {len(listed)}")
             count += len(listed)
         cap = int(config.get("max_per_night") or 2)
         log(f"dry-run readaloud candidates {count} cap {cap}")
-        return
+        return None
 
     try:
         names, hold_words = _names()

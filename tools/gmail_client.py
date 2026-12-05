@@ -6,6 +6,7 @@ import email
 import imaplib
 import re
 import smtplib
+from datetime import datetime, timezone
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import parsedate_to_datetime
@@ -13,12 +14,28 @@ from email.utils import parsedate_to_datetime
 IMAP_HOST = "imap.gmail.com"
 SMTP_HOST = "smtp.gmail.com"
 
-# Gmail search strings. Multi-word labels stay in Gmail's quoted form
-# (label:"Read aloud"). imaplib does not quote arguments, so search()
-# wraps the whole string as one IMAP quoted-string before it is sent.
+# Source labels are created by hand. A search for a label that does not exist
+# matches every message in the mailbox, so those searches are never sent unless
+# IMAP LIST shows the label. Pipeline labels are created here when missing,
+# before any search, so -label: exclusions are real labels rather than
+# "match everything" queries.
+SOURCE_LABEL_LISTEN = "Listen"
+SOURCE_LABEL_READ_ALOUD = "Read aloud"
+PIPELINE_LABELS = (
+    "Listen-published",
+    "Listen-held",
+    "Read-aloud-published",
+    "Read-aloud-held",
+)
+# Go-live of this publisher. Older Listen mail was already spoken.
+LISTEN_GO_LIVE = datetime(2026, 12, 5, 20, 0, tzinfo=timezone.utc)
+READALOUD_MAIL_LIMIT = 50
+
+# Gmail label search uses hyphens for the spaced "Read aloud" label.
+# imaplib does not quote arguments, so search() wraps each query.
 QUERY_LISTEN_REQUEST = 'subject:"Listen request:" -label:Listen-published -label:Listen-held'
 QUERY_LISTEN_READY = "label:Listen -label:Listen-published -label:Listen-held"
-QUERY_READ_ALOUD = 'label:"Read aloud" -label:Read-aloud-published'
+QUERY_READ_ALOUD = "label:read-aloud -label:read-aloud-published -label:read-aloud-held"
 SEARCH_QUERIES = (QUERY_LISTEN_REQUEST, QUERY_LISTEN_READY, QUERY_READ_ALOUD)
 
 
@@ -26,6 +43,105 @@ def imap_quote(text):
     """One IMAP quoted-string (RFC 3501). Escapes backslash and double quote."""
     escaped = (text or "").replace("\\", "\\\\").replace('"', '\\"')
     return '"' + escaped + '"'
+
+
+def mailbox_names(rows):
+    """Label names from IMAP LIST data. The mailbox is the last quoted string."""
+    names = set()
+    for row in rows or []:
+        if not row:
+            continue
+        text = row.decode("utf-8", "replace") if isinstance(row, bytes) else str(row)
+        quoted = re.findall(r'"((?:\\.|[^"\\])*)"', text)
+        if not quoted:
+            continue
+        name = quoted[-1].replace('\\"', '"').replace("\\\\", "\\")
+        names.add(name)
+        if "/" in name:
+            names.add(name.rsplit("/", 1)[-1])
+    return names
+
+
+def has_label(names, label):
+    return label in (names or set())
+
+
+def _mailbox_arg(name):
+    if re.search(r'[\s()"\\{*%]', name):
+        return imap_quote(name)
+    return name
+
+
+def norm_title(text):
+    """Compare a subject and a feed title without punctuation or the Listen prefix."""
+    cleaned = re.sub(r"(?i)^(listen request|listen)\s*[:.]\s*", "", text or "")
+    cleaned = cleaned.casefold()
+    cleaned = re.sub(r"[^a-z0-9]+", " ", cleaned).strip()
+    if cleaned in ("", "listen"):
+        return ""
+    return cleaned
+
+
+def keep_listen(when, title, feed_titles, force, cutoff=None):
+    """Return keep, before-cutoff, or on-feed.
+
+    Mail before go-live is dropped unless forced. A title already on the feed
+    is always dropped, including when forced.
+    """
+    cutoff = LISTEN_GO_LIVE if cutoff is None else cutoff
+    if not force:
+        if when is None:
+            return "before-cutoff"
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        if when < cutoff:
+            return "before-cutoff"
+    token = norm_title(title)
+    if token and token in (feed_titles or set()):
+        return "on-feed"
+    if not token:
+        return "before-cutoff"
+    return "keep"
+
+
+def parse_header_fetch(data):
+    """Map uid -> {date, subject} from a UID FETCH of INTERNALDATE and Subject.
+
+    Bodies are not in this response. Subjects stay in the returned dict and
+    must not be logged.
+    """
+    found = {}
+    records = []
+    for item in data or []:
+        if isinstance(item, tuple):
+            meta = item[0] if item else b""
+            body = item[1] if len(item) > 1 else b""
+            if isinstance(meta, str):
+                meta = meta.encode("utf-8", "replace")
+            if isinstance(body, str):
+                body = body.encode("utf-8", "replace")
+            records.append((meta or b"", body or b""))
+        elif isinstance(item, (bytes, bytearray)) and b"UID" in item:
+            records.append((bytes(item), b""))
+    for meta, body in records:
+        uid_match = re.search(br"UID (\d+)", meta)
+        if not uid_match:
+            continue
+        uid = uid_match.group(1).decode()
+        when = None
+        date_match = re.search(br'INTERNALDATE "([^"]+)"', meta)
+        if date_match:
+            try:
+                when = parsedate_to_datetime(date_match.group(1).decode())
+            except (TypeError, ValueError, OverflowError):
+                when = None
+        subject = ""
+        text = body.decode("utf-8", "replace")
+        subject_match = re.search(r"(?im)^Subject:\s*(.*)$", text)
+        if subject_match:
+            subject = decode_subject(subject_match.group(1).strip())
+        found[uid] = {"date": when, "subject": subject}
+    return found
 
 
 def uid_search_command(query, tag="A001"):
@@ -206,6 +322,44 @@ class GmailClient:
                     return match.group(1)
         return "[Gmail]/All Mail"
 
+    def ensure_pipeline_labels(self):
+        """LIST labels, create pipeline labels that are missing, return the name set.
+
+        Does not create Listen or Read aloud. Does not log mailbox contents.
+        """
+        mail = self.connect()
+        status, rows = mail.list()
+        if status != "OK":
+            raise GmailError("gmail label list failed")
+        names = mailbox_names(rows)
+        for label in PIPELINE_LABELS:
+            if has_label(names, label):
+                continue
+            created, _ = mail.create(_mailbox_arg(label))
+            if created != "OK":
+                raise GmailError("gmail label create failed")
+            names.add(label)
+        return names
+
+    def fetch_headers(self, uids):
+        """INTERNALDATE and Subject only. No message bodies."""
+        found = {}
+        if not uids:
+            return found
+        mail = self.connect()
+        pending = [str(uid) for uid in uids]
+        for start in range(0, len(pending), 40):
+            chunk = pending[start:start + 40]
+            status, data = mail.uid(
+                "FETCH",
+                ",".join(chunk),
+                "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT)])",
+            )
+            if status != "OK":
+                raise GmailError("gmail header fetch failed")
+            found.update(parse_header_fetch(data))
+        return found
+
     def search(self, raw_query):
         mail = self.connect()
         # imaplib sends each argument unchanged. A query with spaces or
@@ -351,7 +505,8 @@ def public_summary(stats):
         f"stopped {stats.get('listen_stopped', 0)}; "
         f"readaloud published {stats.get('readaloud_published', 0)} "
         f"skipped {stats.get('readaloud_skipped', 0)} "
-        f"held {stats.get('readaloud_held', 0)}"
+        f"held {stats.get('readaloud_held', 0)} "
+        f"aborted {stats.get('readaloud_aborted', 0)}"
     )
 
 
