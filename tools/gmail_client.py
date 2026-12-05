@@ -13,6 +13,29 @@ from email.utils import parsedate_to_datetime
 IMAP_HOST = "imap.gmail.com"
 SMTP_HOST = "smtp.gmail.com"
 
+# Gmail search strings. Multi-word labels stay in Gmail's quoted form
+# (label:"Read aloud"). imaplib does not quote arguments, so search()
+# wraps the whole string as one IMAP quoted-string before it is sent.
+QUERY_LISTEN_REQUEST = 'subject:"Listen request:" -label:Listen-published -label:Listen-held'
+QUERY_LISTEN_READY = "label:Listen -label:Listen-published -label:Listen-held"
+QUERY_READ_ALOUD = 'label:"Read aloud" -label:Read-aloud-published'
+SEARCH_QUERIES = (QUERY_LISTEN_REQUEST, QUERY_LISTEN_READY, QUERY_READ_ALOUD)
+
+
+def imap_quote(text):
+    """One IMAP quoted-string (RFC 3501). Escapes backslash and double quote."""
+    escaped = (text or "").replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escaped + '"'
+
+
+def uid_search_command(query, tag="A001"):
+    """The UID SEARCH line for an X-GM-RAW query, without CRLF.
+
+    The Gmail query is a single IMAP quoted-string, so spaces and inner
+    quotes cannot be read as extra command words.
+    """
+    return f"{tag} UID SEARCH X-GM-RAW {imap_quote(query)}"
+
 
 class GmailError(Exception):
     def __init__(self, public_message):
@@ -185,7 +208,10 @@ class GmailClient:
 
     def search(self, raw_query):
         mail = self.connect()
-        status, data = mail.uid("SEARCH", "X-GM-RAW", raw_query)
+        # imaplib sends each argument unchanged. A query with spaces or
+        # quotes must already be one quoted IMAP string, or Gmail answers
+        # BAD "Could not parse command".
+        status, data = mail.uid("SEARCH", "X-GM-RAW", imap_quote(raw_query))
         if status != "OK" or not data or not data[0]:
             return []
         blob = data[0].decode("utf-8", "replace") if isinstance(data[0], bytes) else str(data[0])
@@ -289,11 +315,7 @@ class GmailClient:
         listen = []
         readaloud = []
         seen = set()
-        queries = (
-            'subject:"Listen request:" -label:Listen-published -label:Listen-held',
-            "label:Listen -label:Listen-published -label:Listen-held",
-            'label:"Read aloud" -label:Read-aloud-published',
-        )
+        queries = SEARCH_QUERIES
         for query in queries:
             for uid in self.search(query):
                 if uid in seen:

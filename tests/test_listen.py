@@ -198,6 +198,71 @@ class GmailTests(unittest.TestCase):
         opening = "For your run. About 30 minutes.\n\nBody.\n"
         self.assertEqual(gmail_client.script_title("Listen: From the subject", opening), "From the subject")
 
+    def test_search_command_is_one_quoted_string(self):
+        """imaplib does not quote arguments. Each Gmail query must be one IMAP atom."""
+
+        def tokens(line):
+            found = []
+            index = 0
+            while index < len(line):
+                if line[index] == " ":
+                    index += 1
+                    continue
+                if line[index] == '"':
+                    index += 1
+                    buf = []
+                    while index < len(line):
+                        if line[index] == "\\":
+                            self.assertLess(index + 1, len(line))
+                            buf.append(line[index + 1])
+                            index += 2
+                            continue
+                        if line[index] == '"':
+                            index += 1
+                            break
+                        buf.append(line[index])
+                        index += 1
+                    else:
+                        self.fail("unterminated IMAP quote")
+                    found.append("".join(buf))
+                    continue
+                end = index
+                while end < len(line) and line[end] != " ":
+                    end += 1
+                found.append(line[index:end])
+                index = end
+            return found
+
+        class Recorder:
+            def __init__(self):
+                self.args = None
+
+            def uid(self, *args):
+                self.args = args
+                return "OK", [b""]
+
+        for query in gmail_client.SEARCH_QUERIES:
+            line = gmail_client.uid_search_command(query)
+            parsed = tokens(line)
+            self.assertEqual(parsed[:4], ["A001", "UID", "SEARCH", "X-GM-RAW"])
+            self.assertEqual(parsed[4:], [query])
+            # The failing dry run sent this query unquoted, so Gmail saw many words.
+            self.assertIn(" ", query)
+            self.assertNotIn("\\", parsed[4])
+            recorder = Recorder()
+            client = gmail_client.GmailClient("a@b.co", "secret", connection=recorder)
+            self.assertEqual(client.search(query), [])
+            self.assertEqual(recorder.args[0], "SEARCH")
+            self.assertEqual(recorder.args[1], "X-GM-RAW")
+            sent = tokens("UID " + " ".join(recorder.args))
+            self.assertEqual(sent, ["UID", "SEARCH", "X-GM-RAW", query])
+            # The app password must not appear on the command.
+            self.assertNotIn("secret", line)
+            self.assertNotIn("secret", " ".join(recorder.args))
+
+        read_aloud = gmail_client.QUERY_READ_ALOUD
+        self.assertIn('label:"Read aloud"', read_aloud)
+
     def test_summary_keeps_subjects_out_of_the_public_line(self):
         stats = {"listen_published": 1, "listen_held": 1, "listen_left": 2, "listen_stopped": 0,
                  "readaloud_published": 0, "readaloud_skipped": 1, "readaloud_held": 0}

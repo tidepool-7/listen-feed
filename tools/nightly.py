@@ -21,6 +21,9 @@ from feed_readaloud import valid_secret
 from gmail_client import (
     GmailClient,
     GmailError,
+    QUERY_LISTEN_READY,
+    QUERY_LISTEN_REQUEST,
+    QUERY_READ_ALOUD,
     parse_request,
     private_summary,
     public_summary,
@@ -204,9 +207,9 @@ def _should_mail(stats):
 
 def _dry_counts(gmail):
     """Count without downloading bodies."""
-    requests = gmail.search('subject:"Listen request:" -label:Listen-published -label:Listen-held')
-    scripts = gmail.search("label:Listen -label:Listen-published -label:Listen-held")
-    reads = gmail.search('label:"Read aloud" -label:Read-aloud-published')
+    requests = gmail.search(QUERY_LISTEN_REQUEST)
+    scripts = gmail.search(QUERY_LISTEN_READY)
+    reads = gmail.search(QUERY_READ_ALOUD)
     # Placeholders carry only a date so the queue math can run. No subjects.
     listen = [{"kind": "request", "date": index, "uid": uid, "message_id": uid, "dry": True}
               for index, uid in enumerate(requests)]
