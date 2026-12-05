@@ -261,7 +261,8 @@ class GmailTests(unittest.TestCase):
             self.assertNotIn("secret", " ".join(recorder.args))
 
         read_aloud = gmail_client.QUERY_READ_ALOUD
-        self.assertIn('label:"Read aloud"', read_aloud)
+        self.assertIn("label:read-aloud", read_aloud)
+        self.assertNotIn("Read aloud", read_aloud)
 
     def test_summary_keeps_subjects_out_of_the_public_line(self):
         stats = {"listen_published": 1, "listen_held": 1, "listen_left": 2, "listen_stopped": 0,
@@ -323,13 +324,55 @@ class FakeClient:
 
 
 class FakeGmail:
-    def __init__(self, listen):
+    def __init__(self, listen, labels=None):
         self.listen = listen
+        self.labels = set(labels or ["Listen", "Read aloud"])
         self.published = []
         self.held = []
         self.sent = []
         self.ra_published = []
         self.ra_held = []
+        self.searches = []
+        self.body_fetches = []
+        self.prepared = False
+
+    def ensure_pipeline_labels(self):
+        self.prepared = True
+        self.labels.update(gmail_client.PIPELINE_LABELS)
+        return set(self.labels)
+
+    def search(self, query):
+        self.searches.append(query)
+        rows = [
+            item for item in self.listen
+            if item["uid"] not in self.published and item["uid"] not in self.held
+            and item["uid"] not in self.ra_published
+        ]
+        if query == gmail_client.QUERY_LISTEN_REQUEST:
+            return [item["uid"] for item in rows if item["kind"] == "request"]
+        if query == gmail_client.QUERY_LISTEN_READY:
+            return [item["uid"] for item in rows if item["kind"] == "script"]
+        if query == gmail_client.QUERY_READ_ALOUD:
+            return [item["uid"] for item in rows if item["kind"] == "readaloud"]
+        return []
+
+    def fetch_headers(self, uids):
+        found = {}
+        by_uid = {item["uid"]: item for item in self.listen}
+        for uid in uids:
+            item = by_uid.get(uid)
+            if not item:
+                continue
+            when = item.get("when") or gmail_client.LISTEN_GO_LIVE
+            found[uid] = {"date": when, "subject": item.get("subject") or ""}
+        return found
+
+    def fetch(self, uid):
+        self.body_fetches.append(uid)
+        for item in self.listen:
+            if item["uid"] == uid:
+                return dict(item)
+        raise gmail_client.GmailError("gmail fetch failed")
 
     def queue(self):
         kept = []
@@ -643,18 +686,28 @@ class FeedBuilderTests(unittest.TestCase):
 
 
 class MatrixGmail:
-    """search() for a dry run, queue() for a real run. Neither path may assume the other."""
+    """In-memory mailbox. search() is used for both dry and live runs."""
 
-    def __init__(self, listen_items, read_items):
+    def __init__(self, listen_items, read_items, labels=None):
         self.listen_items = listen_items
         self.read_items = read_items
+        self.labels = set(labels or ["Listen", "Read aloud"])
         self.published = []
         self.held = []
         self.ra_published = []
         self.ra_held = []
         self.sent = []
         self.searches = []
-        self.queued = False
+        self.body_fetches = []
+        self.prepared = False
+
+    def ensure_pipeline_labels(self):
+        self.prepared = True
+        self.labels.update(gmail_client.PIPELINE_LABELS)
+        return set(self.labels)
+
+    def _rows(self):
+        return list(self.listen_items) + list(self.read_items)
 
     def search(self, query):
         self.searches.append(query)
@@ -666,11 +719,23 @@ class MatrixGmail:
             return [item["uid"] for item in self.read_items]
         return []
 
-    def queue(self):
-        self.queued = True
-        listen = [item for item in self.listen_items if item["uid"] not in self.published and item["uid"] not in self.held]
-        reads = [item for item in self.read_items if item["uid"] not in self.ra_published and item["uid"] not in self.ra_held]
-        return listen, reads
+    def fetch_headers(self, uids):
+        found = {}
+        by_uid = {item["uid"]: item for item in self._rows()}
+        for uid in uids:
+            item = by_uid.get(uid)
+            if not item:
+                continue
+            when = item.get("when") or gmail_client.LISTEN_GO_LIVE
+            found[uid] = {"date": when, "subject": item.get("subject") or ""}
+        return found
+
+    def fetch(self, uid):
+        self.body_fetches.append(uid)
+        for item in self._rows():
+            if item["uid"] == uid:
+                return dict(item)
+        raise gmail_client.GmailError("gmail fetch failed")
 
     def mark_listen_published(self, uid):
         self.published.append(uid)
@@ -839,7 +904,7 @@ class RunMatrixTests(unittest.TestCase):
             self.assertNotIn(token, public)
         if dry:
             self.assertTrue(gmail.searches)
-            self.assertFalse(gmail.queued)
+            self.assertEqual(gmail.body_fetches, [])
             self.assertEqual(gmail.published, [])
             self.assertEqual(gmail.held, [])
             self.assertEqual(gmail.ra_published, [])
@@ -855,8 +920,7 @@ class RunMatrixTests(unittest.TestCase):
             else:
                 self.assertNotIn("dry-run readaloud candidates", public)
             return
-        self.assertTrue(gmail.queued)
-        self.assertEqual(gmail.searches, [])
+        self.assertTrue(gmail.prepared)
         self.assertTrue(os.path.exists(nightly.QUOTA_PATH))
         if feed in ("both", "listen") and nonempty:
             self.assertIn("r1", gmail.published)
@@ -872,6 +936,195 @@ class RunMatrixTests(unittest.TestCase):
         # A listen-only night must not write the read-aloud directory.
         if feed == "listen":
             self.assertFalse(os.path.isdir(os.path.join(root, self.SECRET)))
+
+
+class MailPolicyTests(unittest.TestCase):
+    def test_list_parses_labels_and_pipeline_labels_are_created(self):
+        rows = [
+            b'(\\HasNoChildren) "/" "Listen"',
+            b'(\\HasNoChildren) "/" "Read aloud"',
+            b'(\\HasNoChildren \\All) "/" "[Gmail]/All Mail"',
+        ]
+        names = gmail_client.mailbox_names(rows)
+        self.assertTrue(gmail_client.has_label(names, "Listen"))
+        self.assertTrue(gmail_client.has_label(names, "Read aloud"))
+        self.assertFalse(gmail_client.has_label(names, "Listen-published"))
+
+        class Stub:
+            def __init__(self):
+                self.rows = list(rows)
+                self.created = []
+
+            def list(self):
+                return "OK", list(self.rows)
+
+            def create(self, name):
+                self.created.append(name)
+                self.rows.append(b'(\\HasNoChildren) "/" "' + name.encode() + b'"')
+                return "OK", [b"ok"]
+
+        stub = Stub()
+        client = gmail_client.GmailClient("a@b.co", "secret", connection=stub)
+        found = client.ensure_pipeline_labels()
+        self.assertEqual(stub.created, list(gmail_client.PIPELINE_LABELS))
+        self.assertNotIn("Read aloud", stub.created)
+        self.assertNotIn("Listen", stub.created)
+        for label in gmail_client.PIPELINE_LABELS:
+            self.assertTrue(gmail_client.has_label(found, label))
+        self.assertNotIn("secret", " ".join(stub.created))
+
+    def test_header_fetch_has_date_and_subject_not_body(self):
+        payload = b"Subject: Listen: Already Spoken\r\n\r\n"
+        data = [(
+            b'1 (UID 10 INTERNALDATE "05-Dec-2026 19:00:00 +0000" BODY[HEADER.FIELDS (SUBJECT)] {32}',
+            payload,
+        )]
+        found = gmail_client.parse_header_fetch(data)
+        self.assertEqual(set(found), {"10"})
+        self.assertEqual(found["10"]["subject"], "Listen: Already Spoken")
+        self.assertLess(found["10"]["date"], gmail_client.LISTEN_GO_LIVE)
+        self.assertNotIn(b"BODY[TEXT]", payload)
+
+    def test_keep_listen_cutoff_and_feed_title(self):
+        from datetime import datetime, timezone
+        feed = {gmail_client.norm_title("Already Spoken")}
+        before = datetime(2026, 12, 5, 19, 59, tzinfo=timezone.utc)
+        after = datetime(2026, 12, 5, 20, 0, tzinfo=timezone.utc)
+        self.assertEqual(gmail_client.keep_listen(before, "Brand New", feed, False), "before-cutoff")
+        self.assertEqual(gmail_client.keep_listen(after, "Already Spoken", feed, False), "on-feed")
+        self.assertEqual(gmail_client.keep_listen(after, "Listen: Already Spoken", feed, True), "on-feed")
+        self.assertEqual(gmail_client.keep_listen(after, "Fresh Topic", feed, False), "keep")
+        self.assertEqual(gmail_client.keep_listen(before, "Fresh Topic", feed, True), "keep")
+        self.assertEqual(
+            gmail_client.norm_title("Listen: How long a habit really takes"),
+            gmail_client.norm_title("How long a habit really takes"),
+        )
+
+
+class QueueSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self._env = {
+            "PRIVATE_NAMES_JSON": os.environ.get("PRIVATE_NAMES_JSON"),
+            "READALOUD_PATH_SECRET": os.environ.get("READALOUD_PATH_SECRET"),
+        }
+        os.environ["PRIVATE_NAMES_JSON"] = json.dumps({"names": {}, "hold_words": []})
+        os.environ["READALOUD_PATH_SECRET"] = "a1b2c3d4e5f6g7h8"
+        self._old = (nightly.ROOT, nightly.QUOTA_PATH, nightly.SEEN_PATH)
+        self._rebuild = nightly._rebuild_listen_feed
+        self._build = nightly.build_read_feed
+        nightly._rebuild_listen_feed = lambda: None
+        nightly.build_read_feed = lambda root, secret, base: 0
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, "episodes"))
+        os.makedirs(os.path.join(self.root, "state"))
+        nightly.ROOT = self.root
+        nightly.QUOTA_PATH = os.path.join(self.root, "state", "listen-quota.json")
+        nightly.SEEN_PATH = os.path.join(self.root, "state", "readaloud-seen.json")
+
+    def tearDown(self):
+        nightly.ROOT, nightly.QUOTA_PATH, nightly.SEEN_PATH = self._old
+        nightly._rebuild_listen_feed = self._rebuild
+        nightly.build_read_feed = self._build
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _concat(self, _intro, _body, dest):
+        with open(dest, "wb") as fh:
+            fh.write(b"x")
+
+    def _titles(self, title):
+        with open(os.path.join(self.root, "titles.json"), "w", encoding="utf-8") as fh:
+            json.dump({"already": title}, fh)
+        with open(os.path.join(self.root, "feed.xml"), "w", encoding="utf-8") as fh:
+            fh.write(
+                "<?xml version='1.0'?><rss><channel><title>Listen</title><item><title>"
+                + title + "</title></item></channel></rss>"
+            )
+
+    def _run(self, gmail, dry, feed, force=False):
+        options = nightly.Options(dry_run=dry, force=force, feed=feed, event_name="workflow_dispatch")
+        buf = io.StringIO()
+
+        def tts(src, dst):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as fh:
+                fh.write(b"audio")
+
+        with redirect_stdout(buf):
+            code = nightly.run(
+                options, gmail=gmail, client=FakeClient(), fetch=lambda _url: (200, "<rss><channel></channel></rss>"),
+                tts=tts, probe=lambda _path: 1800,
+                concat=self._concat,
+            )
+        return code, buf.getvalue()
+
+    def test_missing_read_aloud_label_is_an_empty_queue(self):
+        gmail = MatrixGmail([], [{
+            "uid": "a1", "kind": "readaloud", "subject": "ZZPRIVATEREAD",
+            "body": "x" * 500,
+        }], labels=["Listen"])
+        code, public = self._run(gmail, True, "readaloud")
+        self.assertEqual(code, 0, public)
+        self.assertNotIn(gmail_client.QUERY_READ_ALOUD, gmail.searches)
+        self.assertIn("readaloud mail 0 label-missing", public)
+        self.assertEqual(gmail.body_fetches, [])
+        self.assertNotIn("ZZPRIVATEREAD", public)
+
+    def test_readaloud_mail_over_limit_aborts_without_fetching(self):
+        reads = [{
+            "uid": str(n), "kind": "readaloud", "subject": "ZZPRIVATEREAD",
+            "body": "personal mail " * 40,
+        } for n in range(51)]
+        gmail = MatrixGmail([], reads, labels=["Listen", "Read aloud"])
+        code, public = self._run(gmail, False, "both")
+        self.assertEqual(code, 1, public)
+        self.assertIn("read-aloud aborted: mail 51 over limit 50", public)
+        self.assertEqual(gmail.body_fetches, [])
+        self.assertEqual(gmail.ra_published, [])
+        self.assertNotIn("ZZPRIVATEREAD", public)
+        self.assertNotIn("personal mail", public)
+
+    def test_old_listen_mail_and_feed_titles_are_not_republished(self):
+        from datetime import datetime, timezone
+        self._titles("Already Spoken")
+        before = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+        after = datetime(2026, 12, 5, 21, 0, tzinfo=timezone.utc)
+        body = "For your run. About 30 minutes.\n\n" + ("A finished episode. " * 20)
+        listen = [
+            {"uid": "old", "kind": "script", "when": before, "subject": "Listen: Brand New Story",
+             "body": body, "message_id": "old"},
+            {"uid": "feed", "kind": "script", "when": after, "subject": "Listen: Already Spoken",
+             "body": body, "message_id": "feed"},
+            {"uid": "new", "kind": "script", "when": after, "subject": "Listen: Fresh Topic",
+             "body": body, "message_id": "new"},
+        ]
+        gmail = MatrixGmail(listen, [], labels=["Listen", "Read aloud"])
+        code, public = self._run(gmail, True, "listen", force=False)
+        self.assertEqual(code, 0, public)
+        self.assertIn("before-cutoff 1", public)
+        self.assertIn("already-on-feed 1", public)
+        self.assertIn("dry-run listen queue 1 would take 1", public)
+        for token in ("Brand New Story", "Already Spoken", "Fresh Topic"):
+            self.assertNotIn(token, public)
+        self.assertEqual(gmail.body_fetches, [])
+
+        gmail = MatrixGmail(listen, [], labels=["Listen", "Read aloud"])
+        code, public = self._run(gmail, False, "listen", force=False)
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.body_fetches, ["new"])
+        self.assertEqual(gmail.published, ["new"])
+
+        self._titles("Already Spoken")
+        gmail = MatrixGmail(listen, [], labels=["Listen", "Read aloud"])
+        code, public = self._run(gmail, False, "listen", force=True)
+        self.assertEqual(code, 0, public)
+        self.assertIn("old", gmail.published)
+        self.assertIn("new", gmail.published)
+        self.assertNotIn("feed", gmail.published)
 
 
 if __name__ == "__main__":
