@@ -3,7 +3,7 @@ Transcripts are deliberately NOT published (privacy); descriptions are a fixed l
 Usage: python3 build_feed.py BASE_URL   e.g. https://tidepool-7.github.io/listen-feed/"""
 import sys, os, re, subprocess, email.utils, html, json
 base = sys.argv[1].rstrip('/') + '/'
-here = os.path.dirname(os.path.abspath(__file__))
+here = os.environ.get("LISTEN_FEED_DIR") or os.path.dirname(os.path.abspath(__file__))
 ep_dir = os.path.join(here, 'episodes')
 meta_path = os.path.join(here, 'published.json')   # slug -> first-published timestamp, keeps order stable
 meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}

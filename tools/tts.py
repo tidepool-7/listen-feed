@@ -21,4 +21,4 @@ for c in chunks:
     a, sr = k.create(c, voice=voice, speed=1.0, lang='en-us'); audio.append(a.astype(np.float32))
 wav = out[:-4]+'.wav'; sf.write(wav, np.concatenate(audio), sr)
 subprocess.run(['ffmpeg','-y','-loglevel','error','-i',wav,'-ac','1','-b:a','64k',out],check=True)
-import os; os.remove(wav); print(out, round(time.time()-t), 's')
+import os; os.remove(wav); print("tts", round(time.time()-t), "s")
