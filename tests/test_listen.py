@@ -642,5 +642,237 @@ class FeedBuilderTests(unittest.TestCase):
             self.assertIn("listen-the-24-fee", real)
 
 
+class MatrixGmail:
+    """search() for a dry run, queue() for a real run. Neither path may assume the other."""
+
+    def __init__(self, listen_items, read_items):
+        self.listen_items = listen_items
+        self.read_items = read_items
+        self.published = []
+        self.held = []
+        self.ra_published = []
+        self.ra_held = []
+        self.sent = []
+        self.searches = []
+        self.queued = False
+
+    def search(self, query):
+        self.searches.append(query)
+        if query == gmail_client.QUERY_LISTEN_REQUEST:
+            return [item["uid"] for item in self.listen_items if item["kind"] == "request"]
+        if query == gmail_client.QUERY_LISTEN_READY:
+            return [item["uid"] for item in self.listen_items if item["kind"] == "script"]
+        if query == gmail_client.QUERY_READ_ALOUD:
+            return [item["uid"] for item in self.read_items]
+        return []
+
+    def queue(self):
+        self.queued = True
+        listen = [item for item in self.listen_items if item["uid"] not in self.published and item["uid"] not in self.held]
+        reads = [item for item in self.read_items if item["uid"] not in self.ra_published and item["uid"] not in self.ra_held]
+        return listen, reads
+
+    def mark_listen_published(self, uid):
+        self.published.append(uid)
+
+    def mark_listen_held(self, uid):
+        self.held.append(uid)
+
+    def mark_readaloud_published(self, uid):
+        self.ra_published.append(uid)
+
+    def mark_readaloud_held(self, uid):
+        self.ra_held.append(uid)
+
+    def send_summary(self, body):
+        self.sent.append(body)
+
+
+class RunMatrixTests(unittest.TestCase):
+    """run() for every dry_run x feed x empty/non-empty queue. No network."""
+
+    SECRET = "a1b2c3d4e5f6g7h8"
+    PRIVATE = (
+        "ZZSECRETTOPIC",
+        "ZZSECRETBODY",
+        "ZZSCRIPTTITLE",
+        "ZZSCRIPTBODY",
+        "ZZREADSUBJECT",
+        "ZZREADBODY",
+        "ZZARTICLETITLE",
+        "a1b2c3d4e5f6g7h8",
+    )
+
+    def setUp(self):
+        self._env = {
+            "PRIVATE_NAMES_JSON": os.environ.get("PRIVATE_NAMES_JSON"),
+            "READALOUD_PATH_SECRET": os.environ.get("READALOUD_PATH_SECRET"),
+        }
+        os.environ["PRIVATE_NAMES_JSON"] = json.dumps({
+            "names": {"Sarah": "a friend"},
+            "hold_words": ["SecretPlace"],
+        })
+        os.environ["READALOUD_PATH_SECRET"] = self.SECRET
+        self._roots = []
+        self._old_root = (nightly.ROOT, nightly.QUOTA_PATH, nightly.SEEN_PATH)
+        self._old_rebuild = nightly._rebuild_listen_feed
+        self._old_build = nightly.build_read_feed
+        nightly._rebuild_listen_feed = lambda: None
+        nightly.build_read_feed = lambda root, secret, base: 0
+        self.spoken = []
+
+    def tearDown(self):
+        nightly.ROOT, nightly.QUOTA_PATH, nightly.SEEN_PATH = self._old_root
+        nightly._rebuild_listen_feed = self._old_rebuild
+        nightly.build_read_feed = self._old_build
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        for path in self._roots:
+            shutil.rmtree(path, ignore_errors=True)
+
+    def _root(self):
+        path = tempfile.mkdtemp()
+        self._roots.append(path)
+        os.makedirs(os.path.join(path, "episodes"))
+        os.makedirs(os.path.join(path, "state"))
+        with open(os.path.join(path, "titles.json"), "w", encoding="utf-8") as fh:
+            fh.write("{}\n")
+        nightly.ROOT = path
+        nightly.QUOTA_PATH = os.path.join(path, "state", "listen-quota.json")
+        nightly.SEEN_PATH = os.path.join(path, "state", "readaloud-seen.json")
+        return path
+
+    def _concat(self, _intro, _body, dest):
+        with open(dest, "wb") as fh:
+            fh.write(b"audio")
+
+    def _tts(self, src, dst):
+        with open(src, encoding="utf-8") as fh:
+            self.spoken.append(fh.read())
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "wb") as fh:
+            fh.write(b"audio")
+
+    def _messages(self, nonempty):
+        if not nonempty:
+            return [], []
+        script = "ZZSCRIPTTITLE\n\n" + ("ZZSCRIPTBODY This is a finished episode for a run. " * 12)
+        read = "ZZREADBODY " + ("An ordinary forwarded paragraph for reading aloud tonight. " * 12)
+        self.assertGreaterEqual(len(script), 40)
+        self.assertGreaterEqual(len(read), 400)
+        listen = [
+            {
+                "uid": "r1",
+                "message_id": "r1",
+                "kind": "request",
+                "date": 1,
+                "subject": "Listen request: ZZSECRETTOPIC",
+                "body": "minutes: 30\n\nZZSECRETBODY belongs in the brief only.\n",
+            },
+            {
+                "uid": "s1",
+                "message_id": "s1",
+                "kind": "script",
+                "date": 2,
+                "subject": "Listen: ZZSCRIPTTITLE",
+                "body": script,
+            },
+        ]
+        reads = [{
+            "uid": "a1",
+            "message_id": "a1",
+            "kind": "readaloud",
+            "date": 3,
+            "subject": "Fwd: ZZREADSUBJECT",
+            "body": read,
+        }]
+        return listen, reads
+
+    def _fetch(self, nonempty):
+        paragraph = "A free article about ordinary work and patience. " * 30
+
+        def fetch(_url):
+            if not nonempty:
+                return 200, "<rss><channel></channel></rss>"
+            return 200, (
+                "<?xml version='1.0'?><rss><channel><item>"
+                "<title>ZZARTICLETITLE</title>"
+                "<link>https://example.com/free-article</link>"
+                f"<description><![CDATA[<p>{paragraph}</p>]]></description>"
+                "</item></channel></rss>"
+            )
+
+        return fetch
+
+    def test_every_dry_feed_and_queue(self):
+        for dry in (True, False):
+            for feed in ("both", "listen", "readaloud"):
+                for nonempty in (False, True):
+                    with self.subTest(dry_run=dry, feed=feed, nonempty=nonempty):
+                        self._one(dry, feed, nonempty)
+
+    def _one(self, dry, feed, nonempty):
+        root = self._root()
+        self.spoken.clear()
+        listen, reads = self._messages(nonempty)
+        gmail = MatrixGmail(listen, reads)
+        options = nightly.Options(
+            dry_run=dry, force=True, feed=feed, event_name="workflow_dispatch",
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = nightly.run(
+                options,
+                gmail=gmail,
+                client=FakeClient(),
+                fetch=self._fetch(nonempty),
+                tts=self._tts,
+                probe=lambda _path: 1800,
+                concat=self._concat,
+            )
+        public = buf.getvalue()
+        self.assertEqual(code, 0, public)
+        for token in self.PRIVATE:
+            self.assertNotIn(token, public)
+        if dry:
+            self.assertTrue(gmail.searches)
+            self.assertFalse(gmail.queued)
+            self.assertEqual(gmail.published, [])
+            self.assertEqual(gmail.held, [])
+            self.assertEqual(gmail.ra_published, [])
+            self.assertEqual(gmail.sent, [])
+            self.assertEqual(self.spoken, [])
+            self.assertFalse(os.path.exists(nightly.QUOTA_PATH))
+            if feed in ("both", "listen"):
+                self.assertIn("dry-run listen queue", public)
+            else:
+                self.assertNotIn("dry-run listen queue", public)
+            if feed in ("both", "readaloud"):
+                self.assertIn("dry-run readaloud candidates", public)
+            else:
+                self.assertNotIn("dry-run readaloud candidates", public)
+            return
+        self.assertTrue(gmail.queued)
+        self.assertEqual(gmail.searches, [])
+        self.assertTrue(os.path.exists(nightly.QUOTA_PATH))
+        if feed in ("both", "listen") and nonempty:
+            self.assertIn("r1", gmail.published)
+            self.assertIn("s1", gmail.published)
+        else:
+            self.assertEqual(gmail.published, [])
+        if feed in ("both", "readaloud") and nonempty:
+            self.assertIn("a1", gmail.ra_published)
+        else:
+            self.assertEqual(gmail.ra_published, [])
+        if not nonempty:
+            self.assertEqual(self.spoken, [])
+        # A listen-only night must not write the read-aloud directory.
+        if feed == "listen":
+            self.assertFalse(os.path.isdir(os.path.join(root, self.SECRET)))
+
+
 if __name__ == "__main__":
     unittest.main()
