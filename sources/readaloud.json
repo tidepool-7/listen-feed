@@ -1,0 +1,53 @@
+{
+  "max_per_night": 2,
+  "bootstrap": "newest",
+  "sources": [
+    {
+      "id": "challies",
+      "kind": "rss",
+      "name": "Tim Challies",
+      "url": "https://www.challies.com/feed/",
+      "free": true,
+      "enabled": true
+    },
+    {
+      "id": "bbc-obituaries",
+      "kind": "rss",
+      "name": "BBC Obituaries",
+      "url": "https://feeds.bbci.co.uk/news/topics/cywd23g0g3wt/rss.xml",
+      "free": true,
+      "enabled": true,
+      "skip_url_contains": ["/videos/"]
+    },
+    {
+      "id": "guardian-obituaries",
+      "kind": "rss",
+      "name": "The Guardian",
+      "url": "https://www.theguardian.com/tone/obituaries/rss",
+      "free": true,
+      "enabled": true
+    },
+    {
+      "id": "christianity-today-obituaries",
+      "kind": "html-index",
+      "name": "Christianity Today",
+      "url": "https://www.christianitytoday.com/topics/obituary/",
+      "free": true,
+      "enabled": true,
+      "optional": true,
+      "link_host": "www.christianitytoday.com",
+      "link_path_regex": "/20[0-9]{2}/[0-9]{2}/",
+      "note": "Died: list and other freely readable obituary pages only. Skip anything that is not fully readable without an account."
+    },
+    {
+      "id": "wodistrict-homegoings",
+      "kind": "html-obituaries",
+      "name": "Western Ontario District",
+      "url": "https://wodistrict.org/family-news/homegoing/",
+      "free": true,
+      "enabled": true,
+      "optional": true,
+      "note": "Homegoing notices published on the public district page."
+    }
+  ]
+}

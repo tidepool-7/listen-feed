@@ -2,3 +2,8 @@ inbox/
 transcripts/
 episodes/*.txt
 tools/private_names.json
+*.wav
+*.tmp
+work/
+__pycache__/
+*.pyc

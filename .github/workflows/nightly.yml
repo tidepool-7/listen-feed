@@ -1,0 +1,99 @@
+name: Nightly listen
+
+on:
+  schedule:
+    # 7:45 PM America/Toronto. Cron is UTC and does not follow daylight saving.
+    # Daylight time: 23:45 UTC. Standard time: 00:45 UTC. The job checks the
+    # Toronto clock and leaves the other run as a no-op.
+    - cron: "45 23 * * *"
+    - cron: "45 0 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Count the queues only. Do not publish, relabel, or send mail."
+        type: boolean
+        default: false
+      force:
+        description: "Ignore today's 3 episode cap."
+        type: boolean
+        default: false
+      feed:
+        description: "Which feed to run"
+        type: choice
+        options:
+          - both
+          - listen
+          - readaloud
+        default: both
+
+# One publisher at a time. A second trigger waits, then sees today's quota.
+concurrency:
+  group: listen-feed-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Toronto clock
+        id: gate
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: python3 tools/toronto.py
+
+      - name: Cache Kokoro
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/kokoro
+          key: kokoro-v1.0-${{ runner.os }}
+
+      - name: Install voice
+        if: steps.gate.outputs.run == 'true'
+        env:
+          KOKORO_DIR: /home/runner/kokoro
+        run: bash tools/setup_tts.sh
+
+      - name: Publish
+        id: nightly
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+          PRIVATE_NAMES_JSON: ${{ secrets.PRIVATE_NAMES_JSON }}
+          READALOUD_PATH_SECRET: ${{ secrets.READALOUD_PATH_SECRET }}
+          KOKORO_DIR: /home/runner/kokoro
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && 'true' || 'false' }}
+          NIGHTLY_FEED: ${{ github.event.inputs.feed || 'both' }}
+        run: python3 -u tools/nightly.py
+
+      - name: Commit and push
+        if: always() && steps.gate.outputs.run == 'true'
+        env:
+          READALOUD_PATH_SECRET: ${{ secrets.READALOUD_PATH_SECRET }}
+        run: |
+          set -euo pipefail
+          python3 -u tools/commit_nightly.py
+          # Quiet push. Retry on a transient network error. Do not print paths.
+          for wait in 2 4 8 16; do
+            git push -q origin HEAD && exit 0
+            sleep "$wait"
+          done
+          echo "git push failed"
+          exit 1
