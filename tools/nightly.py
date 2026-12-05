@@ -167,11 +167,9 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
     email_items = []
     if gmail is not None:
         try:
-            if dry:
-                listen_items, email_items = _dry_counts(gmail)
-            else:
-                listen_items, email_rows = gmail.queue()
-            email_items = [_email_item(row) for row in email_rows]
+            # Dry counts are already Items. Live read-aloud rows are dicts and
+            # only that branch may build email_items from them.
+            listen_items, email_items = _load_mailbox(gmail, dry)
         except GmailError as exc:
             log(exc.public_message)
             stats["listen_stopped"] = 1
@@ -203,6 +201,18 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
 
 def _should_mail(stats):
     return any(stats.values())
+
+
+def _load_mailbox(gmail, dry):
+    """Return (listen dicts, read-aloud Items).
+
+    A dry run must not touch the live-only row list. That list does not exist
+    on the dry path, and converting the dry Items again would drop the count.
+    """
+    if dry:
+        return _dry_counts(gmail)
+    listen_items, email_rows = gmail.queue()
+    return listen_items, [_email_item(row) for row in email_rows]
 
 
 def _dry_counts(gmail):
