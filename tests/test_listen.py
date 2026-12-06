@@ -733,9 +733,11 @@ class FeedBuilderTests(unittest.TestCase):
 class MatrixGmail:
     """In-memory mailbox. search() is used for both dry and live runs."""
 
-    def __init__(self, listen_items, read_items, labels=None):
+    def __init__(self, listen_items, read_items, labels=None, requests=None):
         self.listen_items = listen_items
         self.read_items = read_items
+        self.requests = requests or []
+        self.address = "me@example.com"
         self.labels = set(labels or ["Listen", "Read aloud"])
         self.published = []
         self.held = []
@@ -752,10 +754,12 @@ class MatrixGmail:
         return set(self.labels)
 
     def _rows(self):
-        return list(self.listen_items) + list(self.read_items)
+        return list(self.listen_items) + list(self.read_items) + list(self.requests)
 
     def search(self, query):
         self.searches.append(query)
+        if query == gmail_client.QUERY_READALOUD_REQUEST:
+            return [item["uid"] for item in self.requests]
         if query == gmail_client.QUERY_LISTEN_REQUEST:
             return [item["uid"] for item in self.listen_items if item["kind"] == "request"]
         if query == gmail_client.QUERY_LISTEN_READY:
@@ -1257,6 +1261,198 @@ class QueueSafetyTests(unittest.TestCase):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "wb") as fh:
             fh.write(b"audio")
+
+
+    # ---- Read-aloud requests: his picks, sent to himself as "Read-aloud request: <title>".
+    ARTICLE = "<article>" + ("A calm and useful paragraph about patience and work. " * 20) + "</article>"
+
+    def _request(self, uid, url, title="Pick", sender="Andrew <me@example.com>", body=None):
+        return {
+            "uid": uid, "kind": "readaloud_request", "subject": "Read-aloud request: " + title,
+            "from": sender, "body": body if body is not None else url + "\n", "message_id": uid,
+        }
+
+    def _request_fetch(self, fetched):
+        def fetch(url):
+            fetched.append(url)
+            if url.startswith("https://example.com/pick"):
+                return 200, self.ARTICLE
+            if url.startswith("https://example.com/paid"):
+                return 200, "<article>" + ("Please subscribe to continue reading. " * 20) + "</article>"
+            return 200, (
+                "<?xml version='1.0'?><rss><channel><item><title>Public piece</title>"
+                "<link>https://example.org/rss-piece</link>"
+                "<description><![CDATA[<p>" + ("Plain public words here. " * 30) + "</p>]]></description>"
+                "</item></channel></rss>"
+            )
+        return fetch
+
+    def _run_requests(self, gmail, fetched, dry=False, feed="readaloud"):
+        options = nightly.Options(dry_run=dry, force=True, feed=feed, event_name="workflow_dispatch")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = nightly.run(
+                options, gmail=gmail, client=FakeClient(), fetch=self._request_fetch(fetched),
+                tts=self._tts_quiet, probe=lambda _path: 30, concat=self._concat,
+            )
+        return code, buf.getvalue()
+
+    def test_request_query_is_one_quoted_imap_string(self):
+        query = gmail_client.QUERY_READALOUD_REQUEST
+        line = gmail_client.uid_search_command(query)
+        self.assertTrue(line.endswith(gmail_client.imap_quote(query)))
+        self.assertIn('subject:\\"Read-aloud request:\\"', line)
+        self.assertIn("-label:Read-aloud-published", query)
+        self.assertIn("-label:Read-aloud-held", query)
+
+    def test_request_url_takes_only_a_public_link_line(self):
+        pick = gmail_client.readaloud_request_url
+        self.assertEqual(pick("https://example.com/a\n"), "https://example.com/a")
+        self.assertEqual(pick("Please read:\n<https://example.com/a>\nthanks"), "https://example.com/a")
+        self.assertEqual(pick("see https://example.com/a in text"), "")
+        self.assertEqual(pick("https://app.feedblitz.com/f/f.fbz?EmailRemove=_91"), "")
+        self.assertEqual(pick("http://localhost/x"), "")
+        self.assertEqual(pick("http://127.0.0.1/x"), "")
+        self.assertEqual(pick("https://example.com/unsubscribe?id=1"), "")
+        self.assertEqual(gmail_client.readaloud_request_title("Read-Aloud Request: Fallen Heroes"), "Fallen Heroes")
+
+    def test_urls_in_skips_unsubscribe_and_optout_links(self):
+        text = (
+            "https://app.feedblitz.com/f/f.fbz?EmailRemove=_9 https://x.com/optout "
+            "https://list-manage.com/a https://x.com/unsubscribe https://good.example.com/article"
+        )
+        self.assertEqual(gmail_client.urls_in(text), ["https://good.example.com/article"])
+
+    def test_request_publishes_the_linked_article_not_the_mail_body(self):
+        body = "https://example.com/pick-one\nSENTINELBODY " + ("do not read this mail text " * 30)
+        req = self._request("r1", "", "Pick one", body=body)
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        fetched = []
+        spoken = []
+
+        def tts(src, dst):
+            with open(src, encoding="utf-8") as fh:
+                spoken.append(fh.read())
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as fh:
+                fh.write(b"audio")
+
+        options = nightly.Options(dry_run=False, force=True, feed="readaloud", event_name="workflow_dispatch")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = nightly.run(
+                options, gmail=gmail, client=FakeClient(), fetch=self._request_fetch(fetched),
+                tts=tts, probe=lambda _path: 30, concat=self._concat,
+            )
+        self.assertEqual(code, 0, buf.getvalue())
+        self.assertEqual(gmail.ra_published, ["r1"])
+        self.assertEqual(gmail.ra_held, [])
+        self.assertIn("https://example.com/pick-one", fetched)
+        script = [text for text in spoken if text.startswith("Pick one. From example.com.")]
+        self.assertTrue(script, spoken)
+        self.assertIn("patience", script[0])
+        self.assertNotIn("SENTINELBODY", script[0])
+
+    def test_request_with_initials_in_a_public_article_is_not_held(self):
+        req = self._request("r1", "https://example.com/pick-two", "Pick two")
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        fetched = []
+        orig = self.ARTICLE
+        self.ARTICLE = "<article>" + ("TC wrote this and NI replied. " * 20) + "</article>"
+        try:
+            code, public = self._run_requests(gmail, fetched)
+        finally:
+            self.ARTICLE = orig
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, ["r1"])
+        self.assertEqual(gmail.ra_held, [])
+        self.assertNotIn("read-aloud held", public)
+
+    def test_request_with_a_hold_word_is_held(self):
+        os.environ["PRIVATE_NAMES_JSON"] = json.dumps({"names": {}, "hold_words": ["patience"]})
+        req = self._request("r1", "https://example.com/pick-three", "Pick three")
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        code, public = self._run_requests(gmail, [])
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_held, ["r1"])
+        self.assertEqual(gmail.ra_published, [])
+
+    def test_paywalled_request_is_skipped_and_named_in_the_summary(self):
+        req = self._request("r1", "https://example.com/paid-piece", "Paid piece title")
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        code, public = self._run_requests(gmail, [])
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, ["r1"])
+        self.assertEqual(len(gmail.sent), 1)
+        self.assertIn("not free to read", gmail.sent[0])
+        self.assertIn("Paid piece title", gmail.sent[0])
+        self.assertNotIn("Paid piece title", public)
+
+    def test_request_cap_is_three_a_night_and_separate_from_the_rss_cap(self):
+        reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(5)]
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
+        fetched = []
+        code, public = self._run_requests(gmail, fetched)
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, ["r0", "r1", "r2"])
+        # The two left over wait for tomorrow. They are not labeled.
+        self.assertNotIn("https://example.com/pick-3", fetched)
+        self.assertNotIn("https://example.com/pick-4", fetched)
+        # The RSS item still published on top of the three picks.
+        self.assertIn("readaloud published 4", public)
+
+    def test_request_without_a_safe_link_is_closed_without_fetching(self):
+        req = self._request("r1", "", "No link", body="https://app.feedblitz.com/f/f.fbz?EmailRemove=_91\n")
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        fetched = []
+        code, public = self._run_requests(gmail, fetched)
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, ["r1"])
+        self.assertFalse([url for url in fetched if "feedblitz" in url])
+        self.assertIn("no link in the request", gmail.sent[0])
+
+    def test_request_from_someone_else_is_ignored(self):
+        req = self._request("r1", "https://example.com/pick-x", "Pick x", sender="Stranger <x@evil.example>")
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        fetched = []
+        code, public = self._run_requests(gmail, fetched)
+        self.assertEqual(code, 0, public)
+        self.assertNotIn("https://example.com/pick-x", fetched)
+        self.assertEqual(gmail.ra_published, [])
+        self.assertEqual(gmail.ra_held, [])
+
+    def test_request_already_read_is_closed_not_read_twice(self):
+        from readaloud import Item, canonical_url
+        done = Item("x", "x", canonical_url("https://example.com/pick-old"), "Old")
+        with open(nightly.SEEN_PATH, "w", encoding="utf-8") as fh:
+            json.dump({"ids": [done.identity]}, fh)
+        req = self._request("r1", "https://example.com/pick-old", "Old pick")
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        fetched = []
+        code, public = self._run_requests(gmail, fetched)
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, ["r1"])
+        self.assertNotIn("https://example.com/pick-old", fetched)
+
+    def test_requests_over_the_limit_are_not_read(self):
+        reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(21)]
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
+        fetched = []
+        code, public = self._run_requests(gmail, fetched)
+        self.assertEqual(code, 0, public)
+        self.assertIn("read-aloud requests over limit 20", public)
+        self.assertEqual(gmail.body_fetches, [])
+        self.assertEqual(gmail.ra_published, [])
+
+    def test_request_dry_run_counts_without_fetching_bodies(self):
+        reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(2)]
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
+        code, public = self._run_requests(gmail, [], dry=True)
+        self.assertEqual(code, 0, public)
+        self.assertIn("dry-run readaloud requests 2", public)
+        self.assertEqual(gmail.body_fetches, [])
+        self.assertEqual(gmail.ra_published, [])
+        self.assertNotIn("Pick 0", public)
 
 
 if __name__ == "__main__":
