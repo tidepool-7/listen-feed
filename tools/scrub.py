@@ -55,11 +55,12 @@ def _heading(match):
     return sentence[0].upper() + sentence[1:] + "."
 
 
-def scrub_text(text, names, hold_words):
+def scrub_text(text, names, hold_words, check_initials=True):
     """Return (scrubbed_text, hold_reasons).
 
     hold_reasons is empty when the text can be published. Reasons are for the
-    private summary email, not for Actions logs.
+    private summary email, not for Actions logs. check_initials is for the
+    owner's own writing. Public articles pass False.
     """
     updated = text
     for key in sorted(names, key=len, reverse=True):
@@ -82,7 +83,10 @@ def scrub_text(text, names, hold_words):
         _heading,
         updated,
     )
-    initials = sorted(set(re.findall(r"\b[A-Z]{2}\b", updated)) - ALLOW)
+    if check_initials:
+        initials = sorted(set(re.findall(r"\b[A-Z]{2}\b", updated)) - ALLOW)
+    else:
+        initials = []
     folded = updated.casefold()
     held_words = [w for w in hold_words if w.casefold() in folded]
     reasons = []

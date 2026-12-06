@@ -570,7 +570,9 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
 
     published_ok = []
     for item in chosen:
-        script, details = scrub_text(spoken_script(item), names, hold_words)
+        script, details = scrub_text(
+            spoken_script(item), names, hold_words, check_initials=item.from_email,
+        )
         if details:
             stats["readaloud_held"] += 1
             notes.append(f"Read-aloud held: {item.title} ({', '.join(details)}).")
@@ -578,6 +580,9 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             uid = getattr(item, "gmail_uid", None)
             if uid and gmail is not None:
                 gmail.mark_readaloud_held(uid)
+            # Public articles stay eligible. A hold must not stick them in the seen set.
+            if not item.from_email:
+                seen.discard(item.identity)
             continue
         if has_dash(script):
             script = prepare_spoken(script)
