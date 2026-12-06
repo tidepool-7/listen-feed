@@ -30,12 +30,20 @@ PIPELINE_LABELS = (
 # Go-live of this publisher. Older Listen mail was already spoken.
 LISTEN_GO_LIVE = datetime(2026, 12, 5, 20, 0, tzinfo=timezone.utc)
 READALOUD_MAIL_LIMIT = 50
+# Read-aloud requests: a self-sent mail with one article link. Found by subject,
+# like a Listen request, so no Gmail label or filter is needed.
+READALOUD_REQUEST_PREFIX = "read-aloud request:"
+READALOUD_REQUEST_LIMIT = 20
+READALOUD_REQUESTS_PER_NIGHT = 3
 
 # Gmail label search uses hyphens for the spaced "Read aloud" label.
 # imaplib does not quote arguments, so search() wraps each query.
 QUERY_LISTEN_REQUEST = 'subject:"Listen request:" -label:Listen-published -label:Listen-held'
 QUERY_LISTEN_READY = "label:Listen -label:Listen-published -label:Listen-held"
 QUERY_READ_ALOUD = "label:read-aloud -label:read-aloud-published -label:read-aloud-held"
+QUERY_READALOUD_REQUEST = (
+    'subject:"Read-aloud request:" -label:Read-aloud-published -label:Read-aloud-held'
+)
 SEARCH_QUERIES = (QUERY_LISTEN_REQUEST, QUERY_LISTEN_READY, QUERY_READ_ALOUD)
 
 
@@ -261,14 +269,56 @@ def script_title(subject, body):
     return title or "Untitled"
 
 
+# Links that change an account or a mailing list when fetched. Never open them.
+UNSAFE_URL = re.compile(
+    r"unsubscribe|emailremove|opt-?out|list-manage|manage[-_]?(preferences|subscription)"
+    r"|remove[-_]?me|/unsub",
+    re.I,
+)
+
+
+def unsafe_url(url):
+    return bool(UNSAFE_URL.search(url or ""))
+
+
 def urls_in(text):
     found = re.findall(r"https?://[^\s<>\"]+", text or "")
     cleaned = []
     for url in found:
         url = url.rstrip(").,;]")
+        if unsafe_url(url):
+            continue
         if url not in cleaned:
             cleaned.append(url)
     return cleaned
+
+
+def is_readaloud_request(subject):
+    return (subject or "").strip().lower().startswith(READALOUD_REQUEST_PREFIX)
+
+
+def readaloud_request_title(subject):
+    text = (subject or "").strip()
+    return text[len(READALOUD_REQUEST_PREFIX):].strip() or "Read aloud"
+
+
+def readaloud_request_url(body):
+    """The article link: the first line that is only a public http(s) URL.
+
+    No body text is ever read aloud from a request. Unsafe links, local hosts
+    and bare IP addresses are ignored.
+    """
+    for line in (body or "").splitlines():
+        stripped = line.strip().strip("<>").strip()
+        if not re.fullmatch(r"https?://\S+", stripped):
+            continue
+        if unsafe_url(stripped):
+            continue
+        host = stripped.split("/")[2].split("@")[-1].split(":")[0].lower()
+        if host == "localhost" or re.fullmatch(r"[0-9.]+|\[.*\]", host) or "." not in host:
+            continue
+        return stripped
+    return ""
 
 
 def _label_atom(name):
@@ -396,6 +446,7 @@ class GmailClient:
             "uid": uid,
             "message_id": message_id,
             "subject": subject,
+            "from": str(msg.get("From") or ""),
             "labels": labels,
             "date": when,
             "body": body_text(raw),

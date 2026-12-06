@@ -25,15 +25,21 @@ from gmail_client import (
     QUERY_LISTEN_READY,
     QUERY_LISTEN_REQUEST,
     QUERY_READ_ALOUD,
+    QUERY_READALOUD_REQUEST,
     READALOUD_MAIL_LIMIT,
+    READALOUD_REQUEST_LIMIT,
+    READALOUD_REQUESTS_PER_NIGHT,
     SOURCE_LABEL_LISTEN,
     SOURCE_LABEL_READ_ALOUD,
     has_label,
+    is_readaloud_request,
     keep_listen,
     norm_title,
     parse_request,
     private_summary,
     public_summary,
+    readaloud_request_title,
+    readaloud_request_url,
     script_title,
     urls_in,
 )
@@ -48,6 +54,7 @@ from listen_queue import (
 from logutil import log
 from perplexity import PerplexityClient, PerplexityError
 from readaloud import (
+    canonical_url,
     fill_text,
     listing_for_source,
     load_config,
@@ -176,6 +183,8 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
     read_mail_count = 0
     read_label_missing = False
     read_aborted = False
+    request_items = []
+    request_info = {"count": 0, "over_limit": False}
     if gmail is not None:
         try:
             gmail.ensure_pipeline_labels()
@@ -187,10 +196,11 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
                 email_items, read_mail_count, read_label_missing, read_aborted = _gather_readaloud_mail(
                     gmail, dry,
                 )
+                request_items, request_info = _gather_readaloud_requests(gmail, dry)
         except GmailError as exc:
             log(exc.public_message)
             stats["listen_stopped"] = 1
-            listen_items, email_items = [], []
+            listen_items, email_items, request_items = [], [], []
     else:
         log("gmail not configured")
 
@@ -202,6 +212,7 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
         outcome = _run_readaloud(
             options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
             mail_count=read_mail_count, label_missing=read_label_missing, aborted=read_aborted,
+            request_items=request_items, request_info=request_info,
         )
         if outcome == "aborted":
             stats["readaloud_aborted"] = 1
@@ -340,6 +351,35 @@ def _gather_readaloud_mail(gmail, dry):
     for uid in uids:
         items.append(_email_item(gmail.fetch(uid)))
     return items, len(uids), False, False
+
+
+def _gather_readaloud_requests(gmail, dry):
+    """Self-sent "Read-aloud request:" mail. One article link each, no body text.
+
+    Returns (items, info). Over the sanity limit nothing is read. Bodies are not
+    fetched on a dry run. A mail from anyone but the mailbox owner is ignored.
+    """
+    uids = list(gmail.search(QUERY_READALOUD_REQUEST))
+    info = {"count": len(uids), "over_limit": len(uids) > READALOUD_REQUEST_LIMIT}
+    if info["over_limit"] or dry:
+        return [], info
+    owner = (getattr(gmail, "address", "") or os.environ.get("GMAIL_ADDRESS", "")).strip().lower()
+    items = []
+    for uid in uids:
+        row = gmail.fetch(uid)
+        if not is_readaloud_request(row.get("subject")):
+            continue
+        sender = str(row.get("from") or "").lower()
+        if owner and "from" in row and owner not in sender:
+            continue
+        url = readaloud_request_url(row.get("body"))
+        title = readaloud_request_title(row.get("subject"))
+        item = Item("gmail-request", "", canonical_url(url), title, from_email=False)
+        item.gmail_uid = uid
+        item.is_request = True
+        item.no_link = not url
+        items.append(item)
+    return items, info
 
 
 def _run_listen(options, gmail, client, tts, probe, concat, today, quota, stats, notes, items, dry):
@@ -490,7 +530,10 @@ def _email_item(row):
 
 
 def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
-                   mail_count=0, label_missing=False, aborted=False):
+                   mail_count=0, label_missing=False, aborted=False,
+                   request_items=None, request_info=None):
+    request_items = request_items or []
+    request_info = request_info or {"count": 0, "over_limit": False}
     if aborted:
         log(f"read-aloud aborted: mail {mail_count} over limit {READALOUD_MAIL_LIMIT}")
         return "aborted"
@@ -509,8 +552,12 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
         log(f"{prefix}readaloud mail 0 label-missing")
     else:
         log(f"{prefix}readaloud mail {mail_count}")
+    log(f"{prefix}readaloud requests {request_info['count']}")
+    if request_info["over_limit"]:
+        log(f"read-aloud requests over limit {READALOUD_REQUEST_LIMIT}")
+        notes.append("Read-aloud requests were over the safety limit and were not read.")
     if dry:
-        count = 0 if label_missing else mail_count
+        count = (0 if label_missing else mail_count) + request_info["count"]
         for source in config["sources"]:
             if not source.get("enabled", True):
                 continue
@@ -557,13 +604,32 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             skips["n"] += 1
         return status
 
+    # Requests are his picks. They have their own nightly cap, apart from the RSS cap.
+    pending = []
+    for item in request_items:
+        if item.no_link:
+            notes.append(f"Read-aloud skipped (no link in the request): {item.title}.")
+            _mark_request(gmail, item, "published")
+        elif item.identity in seen:
+            notes.append(f"Read-aloud skipped (already read): {item.title}.")
+            _mark_request(gmail, item, "published")
+        else:
+            item.source_name = _source_name(item.url, config) or ""
+            if not item.source_name or item.source_name == "Email":
+                item.source_name = _host_name(item.url)
+            pending.append(item)
     try:
-        chosen, remember = select_for_night(
+        chosen_requests, remember = select_for_night(
+            [("", pending)], seen, READALOUD_REQUESTS_PER_NIGHT, readable,
+        )
+        chosen, remember_rss = select_for_night(
             groups, seen, cap, readable, bootstrap=config.get("bootstrap") or "newest",
         )
     except Exception:
         log("read-aloud collect failed")
         return
+    remember = set(remember) | set(remember_rss)
+    chosen = chosen_requests + chosen
     for ident in remember:
         seen.add(ident)
     stats["readaloud_skipped"] += skips["n"]
@@ -611,7 +677,7 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
 
     if gmail is not None:
         done = set(id(item) for item in published_ok)
-        for item in email_items:
+        for item in list(email_items) + pending:
             uid = getattr(item, "gmail_uid", None)
             if not uid:
                 continue
@@ -623,6 +689,26 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
                     notes.append(f"Read-aloud skipped (not free to read): {item.title}.")
             except GmailError as exc:
                 log(exc.public_message)
+
+
+def _mark_request(gmail, item, how):
+    if gmail is None:
+        return
+    uid = getattr(item, "gmail_uid", None)
+    if not uid:
+        return
+    try:
+        if how == "held":
+            gmail.mark_readaloud_held(uid)
+        else:
+            gmail.mark_readaloud_published(uid)
+    except GmailError as exc:
+        log(exc.public_message)
+
+
+def _host_name(url):
+    host = url.split("/")[2] if "://" in url else ""
+    return host[4:] if host.startswith("www.") else host
 
 
 def _email_readable(item, fetch, config):
