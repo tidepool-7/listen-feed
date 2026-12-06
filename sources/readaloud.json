@@ -8,7 +8,15 @@
       "name": "Tim Challies",
       "url": "https://www.challies.com/feed/",
       "free": true,
-      "enabled": true
+      "enabled": true,
+      "skip_url_contains": [
+        "/a-la-carte/",
+        "/giveaways/",
+        "/resources/",
+        "black-friday",
+        "cyber-monday",
+        "deals"
+      ]
     },
     {
       "id": "bbc-obituaries",

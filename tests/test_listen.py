@@ -615,6 +615,32 @@ class ReadAloudTests(unittest.TestCase):
         self.assertNotIn("%", script)
         self.assertFalse(text_rules.has_dash(script))
 
+    def test_challies_roundups_are_skipped_but_works_and_wonders_is_read(self):
+        config = readaloud.load_config()
+        source = [s for s in config["sources"] if s["id"] == "challies"][0]
+        base = "https://www.challies.com"
+        posts = [
+            ("Works &amp; Wonders (December 6)", base + "/articles/works-wonders-december-6/", True),
+            ("Weekend A La Carte (December 5)", base + "/a-la-carte/weekend-a-la-carte-december-5-2026/", False),
+            ("A La Carte (December 4)", base + "/a-la-carte/a-la-carte-december-4-2026/", False),
+            ("Free Stuff Fridays (Harvest House)", base + "/giveaways/free-stuff-fridays-harvest-house-publishers-7/", False),
+            ("This Week in Christian Books", base + "/resources/this-week-in-christian-books-december-1-2026/", False),
+            ("Cyber Monday 2026 Deals", base + "/articles/black-friday-2026deals-for-christians/", False),
+            ("A normal article", base + "/articles/10-things-i-know-at-50-that-i-didnt-know-at-25/", True),
+        ]
+        body = "<p>" + ("Grace and ordinary Tuesday work. " * 40) + "</p>"
+        xml = ['<?xml version="1.0"?><rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>']
+        for title, link, _ in posts:
+            xml.append(
+                "<item><title>%s</title><link>%s</link><pubDate>Sun, 06 Dec 2026 05:01:00 +0000</pubDate>"
+                "<content:encoded><![CDATA[%s]]></content:encoded></item>" % (title, link, body)
+            )
+        xml.append("</channel></rss>")
+        items = readaloud.parse_rss("".join(xml), source)
+        urls = {item.url for item in items}
+        for _, link, kept in posts:
+            self.assertEqual(readaloud.canonical_url(link) in urls, kept, link)
+
     def test_html_sources(self):
         ct = """
         <a href="https://www.christianitytoday.com/2026/07/died-robert-sloan/" aria-label="Died: Robert Sloan">Died: Robert Sloan</a>
