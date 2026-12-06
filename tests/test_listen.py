@@ -94,6 +94,25 @@ class ScrubTests(unittest.TestCase):
         text, details = scrub.scrub_text("They met at SecretPlace today.", names, ["SecretPlace"])
         self.assertTrue(any("secretplace" in item.casefold() for item in details))
 
+    def test_public_articles_skip_initials_only(self):
+        names = {"Sarah": "a friend"}
+        holds = ["SecretPlace"]
+        public = "TC and NI are in this public article. Sarah is named here."
+        text, details = scrub.scrub_text(public, names, holds, check_initials=False)
+        self.assertEqual(details, [])
+        self.assertIn("TC", text)
+        self.assertIn("NI", text)
+        self.assertNotIn("Sarah", text)
+        self.assertIn("a friend", text)
+        # Default stays on for Listen and for the owner's own mail.
+        _text, details = scrub.scrub_text("JD met TC after school.", names, holds)
+        self.assertIn("JD", details)
+        self.assertIn("TC", details)
+        _text, details = scrub.scrub_text(
+            "NI went to SecretPlace.", names, holds, check_initials=False,
+        )
+        self.assertEqual(details, ["SecretPlace"])
+
     def test_env_secret_and_quiet_hold(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "in.txt")
@@ -1125,6 +1144,93 @@ class QueueSafetyTests(unittest.TestCase):
         self.assertIn("old", gmail.published)
         self.assertIn("new", gmail.published)
         self.assertNotIn("feed", gmail.published)
+
+    def _rss(self, paragraph):
+        def fetch(_url):
+            return 200, (
+                "<?xml version='1.0'?><rss><channel><item>"
+                "<title>Public piece</title>"
+                "<link>https://example.com/public-piece</link>"
+                f"<description><![CDATA[<p>{paragraph}</p>]]></description>"
+                "</item></channel></rss>"
+            )
+        return fetch
+
+    def test_public_readaloud_with_initials_publishes(self):
+        os.environ["PRIVATE_NAMES_JSON"] = json.dumps({
+            "names": {"Sarah": "a friend"},
+            "hold_words": [],
+        })
+        paragraph = "TC and NI appear in this public source. Sarah is named here. " * 12
+        gmail = MatrixGmail([], [], labels=["Listen"])
+        options = nightly.Options(dry_run=False, force=True, feed="readaloud", event_name="workflow_dispatch")
+        buf = io.StringIO()
+        spoken = []
+
+        def tts(src, dst):
+            with open(src, encoding="utf-8") as fh:
+                spoken.append(fh.read())
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as fh:
+                fh.write(b"audio")
+
+        with redirect_stdout(buf):
+            code = nightly.run(
+                options, gmail=gmail, client=FakeClient(), fetch=self._rss(paragraph),
+                tts=tts, probe=lambda _path: 30, concat=self._concat,
+            )
+        public = buf.getvalue()
+        self.assertEqual(code, 0, public)
+        self.assertTrue(spoken)
+        self.assertIn("TC", spoken[0])
+        self.assertIn("NI", spoken[0])
+        self.assertIn("a friend", spoken[0])
+        self.assertNotIn("Sarah", spoken[0])
+        self.assertNotIn("read-aloud held", public)
+        self.assertNotIn("TC", public)
+        self.assertNotIn("NI", public)
+
+    def test_email_readaloud_initials_still_hold(self):
+        gmail = MatrixGmail([], [{
+            "uid": "a1",
+            "kind": "readaloud",
+            "subject": "Fwd: a note",
+            "body": "JD " + ("met after school and the note is long enough to read. " * 12),
+            "message_id": "a1",
+        }], labels=["Listen", "Read aloud"])
+        code, public = self._run(gmail, False, "readaloud")
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_held, ["a1"])
+        self.assertEqual(gmail.ra_published, [])
+        self.assertNotIn("JD", public)
+
+    def test_public_hold_word_holds_and_is_not_marked_seen(self):
+        os.environ["PRIVATE_NAMES_JSON"] = json.dumps({
+            "names": {"Sarah": "a friend"},
+            "hold_words": ["SecretPlace"],
+        })
+        paragraph = "The public piece names SecretPlace in passing. " * 12
+        gmail = MatrixGmail([], [], labels=["Listen"])
+        options = nightly.Options(dry_run=False, force=True, feed="readaloud", event_name="workflow_dispatch")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = nightly.run(
+                options, gmail=gmail, client=FakeClient(), fetch=self._rss(paragraph),
+                tts=self._tts_quiet, probe=lambda _path: 30, concat=self._concat,
+            )
+        public = buf.getvalue()
+        self.assertEqual(code, 0, public)
+        self.assertIn("read-aloud held", public)
+        self.assertNotIn("SecretPlace", public)
+        saved = json.load(open(nightly.SEEN_PATH, encoding="utf-8"))
+        from readaloud import Item, canonical_url
+        stuck = Item("challies", "Tim Challies", canonical_url("https://example.com/public-piece"), "Public piece")
+        self.assertNotIn(stuck.identity, saved["ids"])
+
+    def _tts_quiet(self, src, dst):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "wb") as fh:
+            fh.write(b"audio")
 
 
 if __name__ == "__main__":
