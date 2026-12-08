@@ -1718,3 +1718,20 @@ class FeedValidatorTests(unittest.TestCase):
     def test_the_committed_feed_is_valid(self):
         import validate_feed
         self.assertEqual(validate_feed.validate(ROOT, validate_feed.BASE), [])
+
+
+class NightCapTests(unittest.TestCase):
+    def test_readaloud_cap_is_shared_by_every_run_in_a_night(self):
+        quota = {}
+        self.assertEqual(nightly._readaloud_used(quota, "2026-12-07"), (0, 0))
+        nightly._note_readaloud(quota, "2026-12-07", rss=2)
+        nightly._note_readaloud(quota, "2026-12-07", requests=1)
+        self.assertEqual(nightly._readaloud_used(quota, "2026-12-07"), (2, 1))
+        self.assertEqual(nightly._readaloud_used(quota, "2026-12-08"), (0, 0))
+
+    def test_listen_cap_is_shared_by_a_late_run(self):
+        evening = nightly._toronto_date(datetime(2026, 12, 7, 19, 50))
+        late = nightly._toronto_date(datetime(2026, 12, 8, 3, 58))
+        self.assertEqual(evening, late)
+        state = {"toronto_date": evening, "slots_used": 3}
+        self.assertEqual(listen_queue.slots_remaining(state, late), 0)

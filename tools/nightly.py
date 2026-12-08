@@ -289,6 +289,7 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
                 options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
                 mail_count=read_mail_count, label_missing=read_label_missing, aborted=read_aborted,
                 request_items=request_items, request_info=request_info,
+                quota=quota, today=today,
             )
         except Exception as exc:  # noqa: BLE001
             # Read-aloud must never take the Listen results or the report down with it.
@@ -613,7 +614,8 @@ def _health_check(queue_rows, outcomes, today, notes, attention):
         subject = (row.get("subject") or "").strip()
         if outcome:
             notes.append(f"Not published yet, will retry: {subject} ({outcome}).")
-        if entry["nights"] >= WAITING_NIGHTS_FLAG:
+        if entry["nights"] >= WAITING_NIGHTS_FLAG and entry.get("flagged_night") != today:
+            entry["flagged_night"] = today
             attention.append(
                 f"Still waiting after {entry['nights']} nights: {subject}"
                 + (f" (last error: {entry['last_error']})" if entry.get("last_error") else "")
@@ -724,9 +726,26 @@ def _email_item(row):
     return item
 
 
+def _readaloud_used(quota, today):
+    """Read-aloud picks already made this night. Late and backup runs share the cap."""
+    night = quota.get("readaloud_night")
+    if night != today:
+        return 0, 0
+    return int(quota.get("readaloud_rss_used") or 0), int(quota.get("readaloud_requests_used") or 0)
+
+
+def _note_readaloud(quota, today, rss=0, requests=0):
+    if quota.get("readaloud_night") != today:
+        quota["readaloud_night"] = today
+        quota["readaloud_rss_used"] = 0
+        quota["readaloud_requests_used"] = 0
+    quota["readaloud_rss_used"] = int(quota.get("readaloud_rss_used") or 0) + rss
+    quota["readaloud_requests_used"] = int(quota.get("readaloud_requests_used") or 0) + requests
+
+
 def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
                    mail_count=0, label_missing=False, aborted=False,
-                   request_items=None, request_info=None):
+                   request_items=None, request_info=None, quota=None, today=None):
     request_items = request_items or []
     request_info = request_info or {"count": 0, "over_limit": False}
     if aborted:
@@ -787,6 +806,10 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
         groups.append((source["id"], listed))
 
     cap = int(config.get("max_per_night") or 2)
+    quota = quota if quota is not None else {}
+    rss_used, requests_used = _readaloud_used(quota, today)
+    cap = max(0, cap - rss_used)
+    requests_cap = max(0, READALOUD_REQUESTS_PER_NIGHT - requests_used)
     skips = {"n": 0}
 
     def readable(item):
@@ -815,10 +838,10 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             pending.append(item)
     try:
         chosen_requests, remember = select_for_night(
-            [("", pending)], seen, READALOUD_REQUESTS_PER_NIGHT, readable,
+            [("", pending if requests_cap else [])], seen, requests_cap, readable,
         )
         chosen, remember_rss = select_for_night(
-            groups, seen, cap, readable, bootstrap=config.get("bootstrap") or "newest",
+            groups if cap else [], seen, cap, readable, bootstrap=config.get("bootstrap") or "newest",
         )
     except Exception:
         log("read-aloud collect failed")
@@ -868,6 +891,10 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             continue
         stats["readaloud_published"] += 1
         published_ok.append(item)
+        if getattr(item, "is_request", False):
+            _note_readaloud(quota, today, requests=1)
+        else:
+            _note_readaloud(quota, today, rss=1)
         log("read-aloud published 1")
 
     if gmail is not None:
