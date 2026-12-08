@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:googleplay="http://www.google.com/schemas/play-podcasts/1.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel>
+<title>Andrew's Read-Aloud</title>
+<link>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/</link>
+<language>en-ca</language>
+<description>Personal read-aloud. Not listed.</description>
+<itunes:author>Andrew's Read-Aloud</itunes:author>
+<itunes:explicit>false</itunes:explicit>
+<itunes:block>Yes</itunes:block>
+<googleplay:block>yes</googleplay:block>
+<itunes:image href="https://tidepool-7.github.io/listen-feed/cover.jpg"/>
+<image><url>https://tidepool-7.github.io/listen-feed/cover.jpg</url><title>Andrew's Read-Aloud</title><link>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/</link></image>
+<itunes:category text="Society &amp; Culture"/>
+<item>
+<title>What Sins Permanently Disqualify a Pastor from Ministry?</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/what-sins-permanently-disqualify-a-pastor-from-ministry.mp3" length="4273388" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-what-sins-permanently-disqualify-a-pastor-from-ministry</guid>
+<pubDate>Tue, 08 Dec 2026 09:01:26 -0000</pubDate>
+<itunes:duration>534</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
+<title>God’s Upside-Down Kingdom</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/gods-upside-down-kingdom.mp3" length="1391468" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-gods-upside-down-kingdom</guid>
+<pubDate>Tue, 08 Dec 2026 08:58:23 -0000</pubDate>
+<itunes:duration>173</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
+<title>Why Pursue College in an AI Age.</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/why-pursue-college-in-an-ai-age.mp3" length="3615596" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-why-pursue-college-in-an-ai-age</guid>
+<pubDate>Tue, 08 Dec 2026 08:57:23 -0000</pubDate>
+<itunes:duration>451</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
+<title>The Bible&#x27;s Good News for Hindus (According to
+ a Former Hindu).</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/the-bible-s-good-news-for-hindus-according-to-a-former-hindu.mp3" length="4379756" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-the-bible-s-good-news-for-hindus-according-to-a-former-hindu</guid>
+<pubDate>Tue, 08 Dec 2026 08:54:52 -0000</pubDate>
+<itunes:duration>547</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
+<title>Discipleship Isn&#x27;t a Program.</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/discipleship-isn-t-a-program.mp3" length="3121964" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-discipleship-isn-t-a-program</guid>
+<pubDate>Tue, 08 Dec 2026 08:51:50 -0000</pubDate>
+<itunes:duration>390</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+</channel>
+</rss>

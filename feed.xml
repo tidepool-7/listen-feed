@@ -12,6 +12,15 @@
 <image><url>https://tidepool-7.github.io/listen-feed/cover.jpg</url><title>Listen</title><link>https://tidepool-7.github.io/listen-feed/</link></image>
 <itunes:category text="Education"/>
 <item>
+<title>What Your Spending Says About You, and Why Saving
+ Feels Harder Than It Should</title>
+<description>A Listen episode for your run.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/episodes/what-your-spending-says-about-you-and-why-saving-feels-harder-than-it.mp3" length="14218988" type="audio/mpeg"/>
+<guid isPermaLink="false">listen-what-your-spending-says-about-you-and-why-saving-feels-harder-than-it</guid>
+<pubDate>Tue, 08 Dec 2026 08:50:21 -0000</pubDate>
+<itunes:duration>1777</itunes:duration>
+</item>
+<item>
 <title>The $24 Fee. Where Simple Software Still Overcharges, and How to Test the Fix</title>
 <description>A Listen episode for your run.</description>
 <enclosure url="https://tidepool-7.github.io/listen-feed/episodes/the-24-fee-where-simple-software-still-overcharges-and-how-to-test-the.mp3" length="12555693" type="audio/mpeg"/>
@@ -257,7 +266,7 @@
 <enclosure url="https://tidepool-7.github.io/listen-feed/episodes/the-ignored-laws-part-three.mp3" length="11600493" type="audio/mpeg"/>
 <guid isPermaLink="false">listen-the-ignored-laws-part-three</guid>
 <pubDate>Mon, 16 Nov 2026 02:26:38 -0000</pubDate>
-<itunes:duration>1450</itunes:duration>
+<itunes:duration>1449</itunes:duration>
 </item>
 <item>
 <title>The ignored laws, part two. The strangest laws, and what they meant</title>
