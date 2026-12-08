@@ -129,6 +129,32 @@ def _probe(path):
     return float(result.stdout.strip())
 
 
+def record_source(repo_root, secret, slug, url):
+    """Remember the article URL for one read-aloud episode.
+
+    A public article stays on the web, so the URL is the transcript. No article
+    text is stored. Mail with no article link is not recorded, and its audio
+    is kept until a URL exists.
+    """
+    if not valid_secret(secret):
+        return
+    url = (url or "").strip()
+    if not url.lower().startswith("http"):
+        return
+    path = os.path.join(repo_root, secret, "sources.json")
+    data = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    data[slug] = url
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
 def add_title(repo_root, secret, slug, title):
     path = os.path.join(repo_root, secret, "titles.json")
     data = {}

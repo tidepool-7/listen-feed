@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from audio import AudioError, preflight, synthesize_listen, synthesize_script
 from feed_readaloud import add_title as add_read_title
 from feed_readaloud import build as build_read_feed
+from feed_readaloud import record_source as record_read_source
 from feed_readaloud import valid_secret
 from gmail_client import (
     GmailClient,
@@ -35,6 +36,7 @@ from gmail_client import (
     has_label,
     is_readaloud_request,
     is_summary_subject,
+    is_transcript_subject,
     keep_listen,
     norm_title,
     parse_request,
@@ -56,6 +58,8 @@ from listen_queue import (
 )
 from logutil import log
 from perplexity import PerplexityClient, PerplexityError
+import prune_audio
+import validate_feed
 from readaloud import (
     canonical_url,
     fill_text,
@@ -69,7 +73,7 @@ from scrub import load_private_names, scrub_text
 from slugutil import slugify
 from text_rules import has_dash, prepare_spoken
 from toronto import gate_decision, night_date, toronto_now
-from write_episode import load_prompt, write_episode
+from write_episode import load_prompt, opening_line, write_episode
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = "https://tidepool-7.github.io/listen-feed/"
@@ -205,6 +209,9 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
         "readaloud_skipped": 0,
         "readaloud_held": 0,
         "readaloud_aborted": 0,
+        "audio_pruned": 0,
+        "audio_kept": 0,
+        "audio_deferred": 0,
     }
     notes = []  # private email only
 
@@ -300,6 +307,41 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
             stats["readaloud_aborted"] = 1
             notes.append("Read-aloud mail was over the safety limit and was not read.")
 
+    secret = os.environ.get("READALOUD_PATH_SECRET", "")
+    used_tonight = int(quota.get("audio_pruned_count") or 0) if quota.get("prune_night") == today else 0
+    try:
+        pruned = prune_audio.prune(
+            ROOT,
+            gmail=gmail,
+            dry_run=dry,
+            limit=max(0, prune_audio.MAX_PER_NIGHT - used_tonight),
+            secret=secret,
+            do_listen=do_listen,
+            do_read=do_read,
+            rebuild_listen=_rebuild_listen_feed,
+            rebuild_read=lambda: build_read_feed(ROOT, secret, BASE),
+        )
+    except Exception as exc:  # noqa: BLE001
+        # A prune error must not hide the episodes already made tonight.
+        log(f"prune failed: {type(exc).__name__}")
+        attention.append(f"Pruning audio hit an error ({type(exc).__name__}). Existing audio was left in place.")
+        pruned = {"deleted": [], "kept": [], "deferred": [], "notes": []}
+    stats["audio_pruned"] = len(pruned["deleted"])
+    stats["audio_kept"] = len(pruned["kept"])
+    stats["audio_deferred"] = len(pruned["deferred"])
+    notes.extend(pruned["notes"])
+    if not dry:
+        quota["prune_night"] = today
+        quota["audio_pruned_count"] = used_tonight + len(pruned["deleted"])
+    if not dry and pruned["deleted"]:
+        problems = list(validate_feed.validate(ROOT, BASE))
+        read_root = os.path.join(ROOT, secret)
+        if valid_secret(secret) and os.path.isdir(read_root):
+            problems.extend(validate_feed.validate(read_root, BASE + secret + "/"))
+        if problems:
+            log(f"feed check after prune failed: {len(problems)}")
+            attention.append("The feed check failed after pruning, so this run should not be pushed.")
+
     log(public_summary(stats))
     if attention:
         log(f"needs a look: {len(attention)}")
@@ -379,7 +421,7 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats, queue_ro
             kind_of[uid] = "script"
     headers = gmail.fetch_headers(order) if order else {}
     kept = []
-    before = on_feed = reports = 0
+    before = on_feed = reports = transcripts = 0
     for uid in order:
         meta = headers.get(str(uid)) or headers.get(uid) or {}
         when = meta.get("date")
@@ -387,6 +429,10 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats, queue_ro
         if is_summary_subject(subject):
             # This workflow's own report, labeled Listen by a Gmail filter. Not an episode.
             reports += 1
+            continue
+        if is_transcript_subject(subject):
+            # The script we mailed back. Not a new episode, even if a filter labels it Listen.
+            transcripts += 1
             continue
         decision = keep_listen(when, _listen_title(subject, kind_of[uid]), feed_titles, force)
         if decision == "before-cutoff":
@@ -411,7 +457,8 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats, queue_ro
     log(
         f"{prefix}listen queue {len(kept)} would take {take} "
         f"request {len(request_uids)} ready {len(ready_uids)}{missing} "
-        f"before-cutoff {before} already-on-feed {on_feed} reports-ignored {reports}"
+        f"before-cutoff {before} already-on-feed {on_feed} "
+        f"reports-ignored {reports} transcripts-ignored {transcripts}"
     )
     if queue_rows is not None:
         queue_rows.extend(kept)
@@ -659,18 +706,16 @@ def _one_listen(item, gmail, client, tts, probe, concat, notes):
         title = scrubbed_title
         slug = slugify(title)
         dest = os.path.join(ROOT, "episodes", slug + ".mp3")
-        if os.path.exists(dest):
-            _add_listen_title(slug, title)
-            _rebuild_listen_feed()
-            if gmail is not None:
-                gmail.mark_listen_published(item["uid"])
+        created = not os.path.exists(dest)
+        if created:
+            minutes = synthesize_listen(spoken_body, dest, tts=tts, probe=probe, concat=concat)
+            script = opening_line(minutes) + "\n\n" + spoken_body
+        else:
+            script = "For your run.\n\n" + spoken_body
+        _commit_listen(gmail, item, title, slug, dest, script, created)
+        if not created:
             log("listen already on the feed")
             return "listen_duplicate"
-        synthesize_listen(spoken_body, dest, tts=tts, probe=probe, concat=concat)
-        _add_listen_title(slug, title)
-        _rebuild_listen_feed()
-        if gmail is not None:
-            gmail.mark_listen_published(item["uid"])
         log("listen published 1")
         return "listen_published"
 
@@ -686,20 +731,38 @@ def _one_listen(item, gmail, client, tts, probe, concat, notes):
     title, _ = scrub_text(title, names, hold_words)
     slug = slugify(title)
     dest = os.path.join(ROOT, "episodes", slug + ".mp3")
-    if os.path.exists(dest):
-        _add_listen_title(slug, title)
-        _rebuild_listen_feed()
-        if gmail is not None:
-            gmail.mark_listen_published(item["uid"])
+    created = not os.path.exists(dest)
+    if created:
+        synthesize_script(script, dest, tts=tts)
+    _commit_listen(gmail, item, title, slug, dest, script, created)
+    if not created:
         log("listen already on the feed")
         return "listen_duplicate"
-    synthesize_script(script, dest, tts=tts)
+    log("listen published 1")
+    return "listen_published"
+
+
+def _commit_listen(gmail, item, title, slug, dest, script, created):
+    """Mail the full script, then put the episode on the feed.
+
+    The mail goes out before the episode counts as published. If it fails,
+    a file this call just created is removed so the feed stays valid and the
+    request is tried again. A file that was already on the feed stays.
+    """
+    if gmail is not None:
+        try:
+            gmail.send_transcript(title, script)
+        except GmailError:
+            if created and os.path.exists(dest):
+                try:
+                    os.remove(dest)
+                except OSError:
+                    pass
+            raise
     _add_listen_title(slug, title)
     _rebuild_listen_feed()
     if gmail is not None:
         gmail.mark_listen_published(item["uid"])
-    log("listen published 1")
-    return "listen_published"
 
 
 def _hold_listen(gmail, item, notes, details):
@@ -879,6 +942,7 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
         try:
             synthesize_script(script, dest, tts=tts)
             add_read_title(ROOT, secret, slug, item.title)
+            record_read_source(ROOT, secret, slug, item.url)
             build_read_feed(ROOT, secret, BASE)
         except AudioError as exc:
             log(exc.public_message)
