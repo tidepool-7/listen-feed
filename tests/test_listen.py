@@ -2054,6 +2054,85 @@ class PruneTests(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.tmp, "episodes", "old-gone.mp3")))
         self.assertIn("could not be checked", result["notes"][0])
 
+    def _imap_client(self, mail):
+        """A real GmailClient whose socket is `mail`. No network, no backoff sleep."""
+        client = gmail_client.GmailClient("owner@example.com", "pw")
+        client._pause = lambda _attempt: None
+        client.connect = lambda: mail
+        return client
+
+    def test_one_dropped_connection_still_prunes(self):
+        """8 Dec 2026: Gmail closed the socket during the prune scan ("abort")."""
+        import imaplib
+        self._listen("old-gone", "Old Gone Episode About A Long Topic", self.old)
+        script = self._script()
+        message = EmailMessage()
+        message["Subject"] = "Listen: Old Gone Episode About A Long Topic"
+        message["Date"] = "Tue, 08 Dec 2026 00:00:00 +0000"
+        message.set_content(script)
+        raw = message.as_bytes()
+        header = (
+            b"Subject: Listen: Old Gone Episode About A Long Topic\r\n\r\n"
+        )
+        meta = (
+            b'9 (UID 9 INTERNALDATE "08-Dec-2026 00:00:00 +0000" '
+            b"BODY[HEADER.FIELDS (SUBJECT)] {60}"
+        )
+
+        class Mail:
+            def __init__(self):
+                self.calls = 0
+
+            def uid(self, command, *args):
+                self.calls += 1
+                if self.calls == 1:
+                    raise imaplib.IMAP4.abort("socket error: EOF")
+                if command == "SEARCH":
+                    return "OK", [b"9"]
+                spec = args[-1] if args else ""
+                if "HEADER.FIELDS" in spec:
+                    return "OK", [(meta, header)]
+                return "OK", [(b"9 (UID 9 BODY[] {1}", raw)]
+
+        mail = Mail()
+        with redirect_stdout(io.StringIO()):
+            result = prune_audio.prune(self.tmp, gmail=self._imap_client(mail), now=self.now)
+        self.assertEqual([item["slug"] for item in result["deleted"]], ["old-gone"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "episodes", "old-gone.mp3")))
+        self.assertGreater(mail.calls, 1)
+
+    def test_imap_that_stays_down_keeps_audio_and_does_not_raise(self):
+        import imaplib
+        self._listen("old-gone", "Old Gone Episode About A Long Topic", self.old)
+
+        class Mail:
+            def uid(self, *args):
+                raise imaplib.IMAP4.abort("socket error: EOF")
+
+        with redirect_stdout(io.StringIO()):
+            result = prune_audio.prune(self.tmp, gmail=self._imap_client(Mail()), now=self.now)
+        self.assertEqual(result["deleted"], [])
+        self.assertEqual(len(result["kept"]), 1)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "episodes", "old-gone.mp3")))
+        self.assertIn("could not be checked", result["notes"][0])
+
+    def test_label_update_retries_a_dropped_connection(self):
+        import imaplib
+
+        class Mail:
+            def __init__(self):
+                self.calls = 0
+
+            def uid(self, command, *args):
+                self.calls += 1
+                if self.calls == 1:
+                    raise imaplib.IMAP4.abort("socket error: EOF")
+                return "OK", [None]
+
+        mail = Mail()
+        self._imap_client(mail).mark_listen_published("9")
+        self.assertGreater(mail.calls, 1)
+
     def test_readaloud_needs_a_recorded_url(self):
         root = os.path.join(self.tmp, self.SECRET, "episodes")
         os.makedirs(root)
