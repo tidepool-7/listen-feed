@@ -39,6 +39,14 @@ SUMMARY_SUBJECT = "Podcast nightly report"
 SUMMARY_SUBJECT_ATTENTION = "Podcast nightly report: needs a look"
 # Reports sent by this workflow, old and new. Never queued as an episode.
 SUMMARY_SUBJECTS = ("listen nightly", "podcast nightly report")
+# The spoken script, mailed to the mailbox owner before an episode is published.
+# It must not be queued as a new episode if a filter labels it Listen.
+TRANSCRIPT_SUBJECT_PREFIX = "listen transcript:"
+# Transcripts go to this address and nowhere else.
+TRANSCRIPT_RECIPIENT = "andrewdyck95@gmail.com"
+# Original finished-episode scripts ("Listen: <title>") and the copies this job sends.
+QUERY_LISTEN_SCRIPTS = 'subject:"Listen:" -subject:"Listen request:" -subject:"Listen nightly"'
+QUERY_LISTEN_TRANSCRIPTS = 'subject:"Listen transcript:"'
 # Read-aloud requests: a self-sent mail with one article link. Found by subject,
 # like a Listen request, so no Gmail label or filter is needed.
 READALOUD_REQUEST_PREFIX = "read-aloud request:"
@@ -103,6 +111,18 @@ def is_summary_subject(subject):
     text = re.sub(r"\s+", " ", (subject or "").strip().lower())
     text = re.sub(r"^(re|fw|fwd):\s*", "", text)
     return any(text.startswith(prefix) for prefix in SUMMARY_SUBJECTS)
+
+
+def transcript_subject(title):
+    """One line, so a title cannot add a second header."""
+    clean = " ".join((title or "").split())
+    return "Listen transcript: " + clean
+
+
+def is_transcript_subject(subject):
+    text = re.sub(r"\s+", " ", (subject or "").strip().lower())
+    text = re.sub(r"^(re|fw|fwd):\s*", "", text)
+    return text.startswith(TRANSCRIPT_SUBJECT_PREFIX)
 
 
 def unwrap_redirect(url):
@@ -258,6 +278,9 @@ def classify(subject, labels):
         name = label.strip().lstrip("\\")
         folded.add(name.casefold())
     subject_text = (subject or "").strip()
+    # This job's own mail. A report or a saved script is not a new episode.
+    if is_summary_subject(subject_text) or is_transcript_subject(subject_text):
+        return None
     done_listen = "listen-published" in folded or "listen-held" in folded
     if subject_text.lower().startswith("listen request:"):
         return None if done_listen else "request"
@@ -546,6 +569,27 @@ class GmailClient:
     def mark_readaloud_held(self, uid):
         self.store_labels(uid, add=("Read-aloud-held",), remove=("Read aloud",))
 
+    def _deliver(self, message, failure):
+        """Send one message to this mailbox only. `failure` is safe to log."""
+        if not self.address or "@" not in self.address:
+            raise GmailError(failure)
+        for attempt in range(3):
+            try:
+                with smtplib.SMTP(SMTP_HOST, 587, timeout=30) as smtp:
+                    smtp.ehlo()
+                    smtp.starttls()
+                    smtp.ehlo()
+                    smtp.login(self.address, self.password)
+                    # The recipient list is the mailbox itself. No other address is accepted.
+                    smtp.sendmail(self.address, [self.address], message.as_string())
+                return
+            except smtplib.SMTPAuthenticationError:
+                break
+            except (smtplib.SMTPException, OSError):
+                if attempt < 2:
+                    time.sleep(10 * (attempt + 1))
+        raise GmailError(failure)
+
     def send_summary(self, body, attention=False):
         """Send only to the same account. Never anywhere else."""
         if not self.address or "@" not in self.address:
@@ -555,21 +599,20 @@ class GmailClient:
         message["From"] = self.address
         message["To"] = self.address
         message.set_content(body)
-        for attempt in range(3):
-            try:
-                with smtplib.SMTP(SMTP_HOST, 587, timeout=30) as smtp:
-                    smtp.ehlo()
-                    smtp.starttls()
-                    smtp.ehlo()
-                    smtp.login(self.address, self.password)
-                    smtp.sendmail(self.address, [self.address], message.as_string())
-                return
-            except smtplib.SMTPAuthenticationError:
-                break
-            except (smtplib.SMTPException, OSError):
-                if attempt < 2:
-                    time.sleep(10 * (attempt + 1))
-        raise GmailError("summary email failed")
+        self._deliver(message, "summary email failed")
+
+    def send_transcript(self, title, body):
+        """The full spoken script. To the owner only, before the episode is published."""
+        if (self.address or "").strip().lower() != TRANSCRIPT_RECIPIENT:
+            raise GmailError("transcript skipped: wrong mailbox")
+        if not (body or "").strip():
+            raise GmailError("transcript skipped: empty script")
+        message = EmailMessage()
+        message["Subject"] = transcript_subject(title)
+        message["From"] = self.address
+        message["To"] = TRANSCRIPT_RECIPIENT
+        message.set_content(body)
+        self._deliver(message, "transcript email failed")
 
     def queue(self):
         """Oldest-first Listen items, and Read aloud items, without logging text."""
@@ -613,7 +656,10 @@ def public_summary(stats):
         f"readaloud published {stats.get('readaloud_published', 0)} "
         f"skipped {stats.get('readaloud_skipped', 0)} "
         f"held {stats.get('readaloud_held', 0)} "
-        f"aborted {stats.get('readaloud_aborted', 0)}"
+        f"aborted {stats.get('readaloud_aborted', 0)}; "
+        f"pruned {stats.get('audio_pruned', 0)} "
+        f"kept {stats.get('audio_kept', 0)} "
+        f"deferred {stats.get('audio_deferred', 0)}"
     )
 
 

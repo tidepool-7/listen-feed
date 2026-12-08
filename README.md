@@ -6,9 +6,9 @@ Listen feed (paste into Apple Podcasts > Library > Follow a Show by URL):
 
 https://tidepool-7.github.io/listen-feed/feed.xml
 
-That URL does not change. Existing episodes stay on it.
+That URL does not change. An episode stays on it until it is more than 14 days old and a copy of the script is in Gmail.
 
-A GitHub Actions workflow publishes new audio. It reads Gmail, writes a Listen episode with the Perplexity Sonar API when you ask for one, speaks finished episodes and read-aloud pieces with Kokoro, scrubs private names, and pushes audio and the feed. Transcripts are never committed.
+A GitHub Actions workflow publishes new audio. It reads Gmail, writes a Listen episode with the Perplexity Sonar API when you ask for one, speaks finished episodes and read-aloud pieces with Kokoro, scrubs private names, and pushes audio and the feed. Transcripts are never committed. Before a Listen episode counts as published, the full script is emailed only to `GMAIL_ADDRESS`, with the subject `Listen transcript: <title>`.
 
 ## What a night does
 
@@ -25,7 +25,9 @@ What keeps a night from failing silently:
 - Gmail labels that close a request ("published") are applied only after the push succeeds. If the push fails, the request is still queued tomorrow.
 - `state/listen-pending.json` tracks every queued Listen mail by hash only. A request that failed tonight, or has waited two nights, is listed under "NEEDS A LOOK" in the nightly report, and the run is marked failed in Actions (GitHub also emails you about a failed run).
 
-The nightly report goes only to `GMAIL_ADDRESS`, with the subject "Podcast nightly report" (or "Podcast nightly report: needs a look"). It no longer starts with "Listen", because a Gmail filter that labels self-sent "Listen:" mail was turning the old "Listen nightly" report into a fake episode. Reports are never queued as episodes, old or new.
+The nightly report goes only to `GMAIL_ADDRESS`, with the subject "Podcast nightly report" (or "Podcast nightly report: needs a look"). It no longer starts with "Listen", because a Gmail filter that labels self-sent "Listen:" mail was turning the old "Listen nightly" report into a fake episode. Reports are never queued as episodes, old or new. A saved script (`Listen transcript:`) is not queued either.
+
+After publishing, the same run prunes audio to stay inside the GitHub Pages limit. An episode published more than 14 days ago is removed (the mp3 and the feed item) only when the script is still in Gmail, for Listen, or the article URL was recorded, for read-aloud. Read-aloud pieces are public articles, so the URL is the transcript and no script is emailed. If the copy cannot be confirmed, the audio stays and the report names it. At most 30 files go in one night, oldest first, and every removal is in the report. The feeds are checked again after that, and a bad feed is not pushed.
 
 Read-aloud is separate, and capped at 2 items a night (see `sources/readaloud.json`). The first time a source is seen, only its newest readable item is published. The older archive is marked seen and is not read later. After that, only new items are eligible.
 
@@ -59,7 +61,7 @@ Each name is replaced with the generic word before any text is sent to Perplexit
 4. Copy the 16 character password into the `GMAIL_APP_PASSWORD` secret. Spaces are fine. The workflow strips them.
 5. If this is a work account and the app-password page is missing, an admin has to allow app passwords. A normal password will not work.
 
-IMAP is used to read mail. The workflow does not delete mail. It may add or remove these labels, and it may send one summary to `GMAIL_ADDRESS`:
+IMAP is used to read mail. The workflow does not delete mail. It may add or remove these labels, and it may send mail only to `GMAIL_ADDRESS`: the nightly summary, and one `Listen transcript:` message per new Listen episode.
 
 - `Listen` — a finished episode, ready to speak. You already use this.
 - `Listen-published` — spoken and on the feed. The `Listen` label is removed.
