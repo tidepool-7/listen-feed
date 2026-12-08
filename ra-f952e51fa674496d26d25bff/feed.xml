@@ -9,8 +9,8 @@
 <itunes:explicit>false</itunes:explicit>
 <itunes:block>Yes</itunes:block>
 <googleplay:block>yes</googleplay:block>
-<itunes:image href="https://tidepool-7.github.io/listen-feed/cover.jpg"/>
-<image><url>https://tidepool-7.github.io/listen-feed/cover.jpg</url><title>Andrew's Read-Aloud</title><link>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/</link></image>
+<itunes:image href="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/cover.jpg"/>
+<image><url>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/cover.jpg</url><title>Andrew's Read-Aloud</title><link>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/</link></image>
 <itunes:category text="Society &amp; Culture"/>
 <item>
 <title>What Sins Permanently Disqualify a Pastor from Ministry?</title>
@@ -20,6 +20,7 @@
 <pubDate>Tue, 08 Dec 2026 09:01:26 -0000</pubDate>
 <itunes:duration>534</itunes:duration>
 <itunes:block>Yes</itunes:block>
+<itunes:image href="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/cover.jpg"/>
 </item>
 <item>
 <title>God’s Upside-Down Kingdom</title>
@@ -29,6 +30,7 @@
 <pubDate>Tue, 08 Dec 2026 08:58:23 -0000</pubDate>
 <itunes:duration>173</itunes:duration>
 <itunes:block>Yes</itunes:block>
+<itunes:image href="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/cover.jpg"/>
 </item>
 <item>
 <title>Why Pursue College in an AI Age.</title>
@@ -38,6 +40,7 @@
 <pubDate>Tue, 08 Dec 2026 08:57:23 -0000</pubDate>
 <itunes:duration>451</itunes:duration>
 <itunes:block>Yes</itunes:block>
+<itunes:image href="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/cover.jpg"/>
 </item>
 <item>
 <title>The Bible&#x27;s Good News for Hindus (According to
@@ -48,6 +51,7 @@
 <pubDate>Tue, 08 Dec 2026 08:54:52 -0000</pubDate>
 <itunes:duration>547</itunes:duration>
 <itunes:block>Yes</itunes:block>
+<itunes:image href="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/cover.jpg"/>
 </item>
 <item>
 <title>Discipleship Isn&#x27;t a Program.</title>
@@ -57,6 +61,7 @@
 <pubDate>Tue, 08 Dec 2026 08:51:50 -0000</pubDate>
 <itunes:duration>390</itunes:duration>
 <itunes:block>Yes</itunes:block>
+<itunes:image href="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/cover.jpg"/>
 </item>
 </channel>
 </rss>
