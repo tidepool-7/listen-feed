@@ -12,10 +12,11 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from audio import AudioError, synthesize_listen, synthesize_script
+from audio import AudioError, preflight, synthesize_listen, synthesize_script
 from feed_readaloud import add_title as add_read_title
 from feed_readaloud import build as build_read_feed
 from feed_readaloud import valid_secret
@@ -33,6 +34,7 @@ from gmail_client import (
     SOURCE_LABEL_READ_ALOUD,
     has_label,
     is_readaloud_request,
+    is_summary_subject,
     keep_listen,
     norm_title,
     parse_request,
@@ -45,6 +47,7 @@ from gmail_client import (
 )
 from listen_queue import (
     clear_failure,
+    message_hash,
     note_failure,
     note_slot,
     select_batch,
@@ -65,13 +68,50 @@ from readaloud import Item
 from scrub import load_private_names, scrub_text
 from slugutil import slugify
 from text_rules import has_dash, prepare_spoken
-from toronto import gate_decision, toronto_now
+from toronto import gate_decision, night_date, toronto_now
 from write_episode import load_prompt, write_episode
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = "https://tidepool-7.github.io/listen-feed/"
 QUOTA_PATH = os.path.join(ROOT, "state", "listen-quota.json")
 SEEN_PATH = os.path.join(ROOT, "state", "readaloud-seen.json")
+# Stop starting new episodes after this long so the commit step always runs.
+NIGHT_BUDGET_SECONDS = int(os.environ.get("NIGHT_BUDGET_MINUTES") or 110) * 60
+# A request still unpublished after this many nights is flagged.
+WAITING_NIGHTS_FLAG = 2
+
+
+class DeferredLabels:
+    """Hold "published" labels until the audio is pushed.
+
+    The Actions job used to label mail published before the commit and push.
+    A failed push then lost the audio and the request with it. When
+    LABEL_ACTIONS_PATH is set, those labels go to a file, and
+    tools/finalize_labels.py applies them after a successful push. Held labels
+    are still applied at once; they lose nothing.
+    """
+
+    def __init__(self, gmail, path):
+        self._gmail = gmail
+        self._path = path
+        self.actions = []
+
+    def __getattr__(self, name):
+        return getattr(self._gmail, name)
+
+    def _note(self, how, uid):
+        self.actions.append({"how": how, "uid": str(uid)})
+        os.makedirs(os.path.dirname(os.path.abspath(self._path)), exist_ok=True)
+        tmp = self._path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(self.actions, fh)
+        os.replace(tmp, self._path)
+
+    def mark_listen_published(self, uid):
+        self._note("listen_published", uid)
+
+    def mark_readaloud_published(self, uid):
+        self._note("readaloud_published", uid)
 
 
 def _load(path, default):
@@ -95,7 +135,8 @@ def _truthy(value):
 
 
 def _toronto_date(now=None):
-    return toronto_now(now).date().isoformat()
+    """The night this run belongs to (see toronto.night_date). Late runs share it."""
+    return night_date(toronto_now(now)).isoformat()
 
 
 def _add_listen_title(slug, title):
@@ -177,8 +218,26 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
             gmail = GmailClient(address, password)
         else:
             gmail = None
+    label_path = os.environ.get("LABEL_ACTIONS_PATH", "")
+    if gmail is not None and label_path and not dry:
+        gmail = DeferredLabels(gmail, label_path)
+
+    attention = []  # private email only; also turns the run red
+    started = time.time()
+    voice_ok = True
+    if not dry and tts is None:
+        try:
+            preflight()
+        except AudioError as exc:
+            voice_ok = False
+            log("voice check failed: " + exc.public_message)
+            attention.append(
+                "The voice (Kokoro) failed its one sentence check, so no audio was made "
+                "and no mail was touched. Everything waits for the next run."
+            )
 
     listen_items = []
+    listen_queue_rows = []
     email_items = []
     read_mail_count = 0
     read_label_missing = False
@@ -191,6 +250,7 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
             if do_listen:
                 listen_items = _gather_listen(
                     gmail, options.force, _published_titles(ROOT), dry, today, quota, stats,
+                    queue_rows=listen_queue_rows,
                 )
             if do_read:
                 email_items, read_mail_count, read_label_missing, read_aborted = _gather_readaloud_mail(
@@ -200,35 +260,63 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
         except GmailError as exc:
             log(exc.public_message)
             stats["listen_stopped"] = 1
+            attention.append(f"Gmail could not be read ({exc.public_message}). Nothing was taken.")
+            listen_items, email_items, request_items = [], [], []
+        except Exception as exc:  # noqa: BLE001
+            log(f"mail read failed: {type(exc).__name__}")
+            stats["listen_stopped"] = 1
+            attention.append(f"Reading Gmail hit an error ({type(exc).__name__}). Nothing was taken.")
             listen_items, email_items, request_items = [], [], []
     else:
         log("gmail not configured")
+        if not dry:
+            attention.append("Gmail is not configured (GMAIL_ADDRESS or GMAIL_APP_PASSWORD secret).")
 
+    outcomes = {}
+    if not voice_ok:
+        listen_items, email_items, request_items = [], [], []
+        do_read = False
     if do_listen and (gmail is None or not dry):
         _run_listen(
             options, gmail, client, tts, probe, concat, today, quota, stats, notes, listen_items, dry,
+            outcomes=outcomes, attention=attention, started=started,
         )
+    if do_listen and not dry and gmail is not None:
+        _health_check(listen_queue_rows, outcomes, today, notes, attention)
     if do_read:
-        outcome = _run_readaloud(
-            options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
-            mail_count=read_mail_count, label_missing=read_label_missing, aborted=read_aborted,
-            request_items=request_items, request_info=request_info,
-        )
+        try:
+            outcome = _run_readaloud(
+                options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
+                mail_count=read_mail_count, label_missing=read_label_missing, aborted=read_aborted,
+                request_items=request_items, request_info=request_info,
+            )
+        except Exception as exc:  # noqa: BLE001
+            # Read-aloud must never take the Listen results or the report down with it.
+            outcome = None
+            log(f"read-aloud failed: {type(exc).__name__}")
+            attention.append(f"Read-aloud hit an error ({type(exc).__name__}). Listen was not affected.")
         if outcome == "aborted":
             stats["readaloud_aborted"] = 1
             notes.append("Read-aloud mail was over the safety limit and was not read.")
 
     log(public_summary(stats))
-    if not dry and gmail is not None and _should_mail(stats):
+    if attention:
+        log(f"needs a look: {len(attention)}")
+    if not dry and gmail is not None and (_should_mail(stats) or attention):
         try:
-            gmail.send_summary(private_summary(stats, notes))
+            body_notes = (["NEEDS A LOOK:"] + attention + [""] if attention else []) + notes
+            try:
+                gmail.send_summary(private_summary(stats, body_notes), attention=bool(attention))
+            except TypeError:  # a test double without the attention flag
+                gmail.send_summary(private_summary(stats, body_notes))
             log("summary sent")
         except GmailError as exc:
             log(exc.public_message)
     if not dry:
         _save(QUOTA_PATH, quota)
         _save(SEEN_PATH, {"ids": sorted(seen)})
-    if stats["listen_stopped"] or stats["readaloud_aborted"]:
+    if stats["listen_stopped"] or stats["readaloud_aborted"] or attention:
+        # A red run is the second alarm: GitHub mails the repo owner on failure.
         return 1
     return 0
 
@@ -265,7 +353,7 @@ def _listen_title(subject, kind):
     return re.sub(r"(?i)^listen:\s*", "", subject or "").strip()
 
 
-def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats):
+def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats, queue_rows=None):
     """Header-only Listen queue. Old mail and titles already on the feed are dropped.
 
     Bodies are fetched only for a live batch, after this filter.
@@ -290,11 +378,15 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats):
             kind_of[uid] = "script"
     headers = gmail.fetch_headers(order) if order else {}
     kept = []
-    before = on_feed = 0
+    before = on_feed = reports = 0
     for uid in order:
         meta = headers.get(str(uid)) or headers.get(uid) or {}
         when = meta.get("date")
         subject = meta.get("subject") or ""
+        if is_summary_subject(subject):
+            # This workflow's own report, labeled Listen by a Gmail filter. Not an episode.
+            reports += 1
+            continue
         decision = keep_listen(when, _listen_title(subject, kind_of[uid]), feed_titles, force)
         if decision == "before-cutoff":
             before += 1
@@ -318,8 +410,10 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats):
     log(
         f"{prefix}listen queue {len(kept)} would take {take} "
         f"request {len(request_uids)} ready {len(ready_uids)}{missing} "
-        f"before-cutoff {before} already-on-feed {on_feed}"
+        f"before-cutoff {before} already-on-feed {on_feed} reports-ignored {reports}"
     )
+    if queue_rows is not None:
+        queue_rows.extend(kept)
     stats["listen_left"] = max(0, len(kept) - take)
     if dry:
         return kept
@@ -382,10 +476,24 @@ def _gather_readaloud_requests(gmail, dry):
     return items, info
 
 
-def _run_listen(options, gmail, client, tts, probe, concat, today, quota, stats, notes, items, dry):
+def _run_listen(options, gmail, client, tts, probe, concat, today, quota, stats, notes, items, dry,
+                outcomes=None, attention=None, started=None):
+    """One episode at a time. One failure does not end the night for the rest.
+
+    A failed item keeps its mail unlabeled, so it is tried again next run.
+    Only a content failure (the episode came back unusable) counts toward
+    parking it for a human. Outages and voice errors never park anything.
+    """
+    outcomes = outcomes if outcomes is not None else {}
+    attention = attention if attention is not None else []
+    started = started or time.time()
     if not os.environ.get("PERPLEXITY_API_KEY") and client is None:
         if any(item.get("kind") == "request" for item in items):
             log("requests skipped: perplexity not configured")
+            attention.append("Listen requests are waiting, but PERPLEXITY_API_KEY is not set.")
+            for item in items:
+                if item.get("kind") == "request":
+                    outcomes[_queue_key(item)] = "perplexity not configured"
             items = [item for item in items if item.get("kind") != "request"]
     limit = slots_remaining(quota, today, force=options.force)
     batch = select_batch(items, limit)
@@ -394,40 +502,124 @@ def _run_listen(options, gmail, client, tts, probe, concat, today, quota, stats,
         return
     if client is None and any(item.get("kind") == "request" for item in batch):
         client = PerplexityClient()
+    requests_blocked = None
+    audio_failures = 0
     for item in batch:
         if item.get("dry"):
             continue
+        key = _queue_key(item)
+        if time.time() - started > NIGHT_BUDGET_SECONDS:
+            outcomes[key] = "out of time tonight"
+            log("listen: out of time, the rest waits for the next run")
+            continue
+        if item.get("kind") == "request" and requests_blocked:
+            outcomes[key] = requests_blocked
+            continue
+        if audio_failures >= 2:
+            outcomes[key] = "voice failing tonight"
+            continue
         try:
+            if hasattr(client, "reset"):
+                client.reset()  # the Perplexity call cap is per episode, not per night
             outcome = _one_listen(item, gmail, client, tts, probe, concat, notes)
-        except (PerplexityError, AudioError, GmailError) as exc:
-            note_failure(quota, item.get("message_id"))
-            if should_park(quota, item.get("message_id")) and gmail is not None:
-                gmail.mark_listen_held(item["uid"])
-                note_slot(quota, today)
-                stats["listen_held"] += 1
-                notes.append("One Listen item was parked after repeated failures.")
-                log("listen parked after repeated failures")
-                continue
+        except PerplexityError as exc:
+            message = exc.public_message
+            kind = getattr(exc, "kind", "other")
+            log(message)
             stats["listen_stopped"] = 1
-            log(getattr(exc, "public_message", "listen stopped"))
-            # Stop. Do not skip ahead in the queue.
-            break
-        except Exception:
+            outcomes[key] = message
+            if kind == "account":
+                requests_blocked = message
+                attention.append(
+                    f"Perplexity refused the key or the balance ({message}). "
+                    "Check the API key and top up the prepaid credit. Requests wait until then."
+                )
+            elif kind == "transient":
+                requests_blocked = message
+                attention.append(f"Perplexity stayed busy or unreachable after retries ({message}).")
+            else:
+                if _content_failure(quota, gmail, item, today, stats, notes):
+                    continue
+                attention.append(f"A Listen request failed ({message}). It will be tried again.")
+            continue
+        except AudioError as exc:
+            log(exc.public_message)
             stats["listen_stopped"] = 1
-            log("listen stopped: unexpected error")
-            break
-        else:
-            if outcome == "listen_duplicate":
-                clear_failure(quota, item.get("message_id"))
-                continue
-            stats[outcome] = stats.get(outcome, 0) + 1
-            if outcome in ("listen_published", "listen_held"):
-                note_slot(quota, today)
-            if outcome == "listen_published":
-                clear_failure(quota, item.get("message_id"))
-    else:
-        return
-    # Loop broke on a failure. Items not started stay in the Gmail queue.
+            audio_failures += 1
+            outcomes[key] = exc.public_message
+            attention.append(f"The voice failed on a Listen episode ({exc.public_message}). It will be tried again.")
+            continue
+        except GmailError as exc:
+            log(exc.public_message)
+            stats["listen_stopped"] = 1
+            outcomes[key] = exc.public_message
+            attention.append(f"Gmail failed during a Listen episode ({exc.public_message}).")
+            continue
+        except Exception as exc:  # noqa: BLE001
+            # Class name only. A message could carry a title or a path.
+            log(f"listen item failed: {type(exc).__name__}")
+            stats["listen_stopped"] = 1
+            outcomes[key] = f"unexpected {type(exc).__name__}"
+            attention.append(f"A Listen item hit an unexpected error ({type(exc).__name__}). It will be tried again.")
+            continue
+        outcomes[key] = outcome
+        if outcome == "listen_duplicate":
+            clear_failure(quota, item.get("message_id"))
+            continue
+        stats[outcome] = stats.get(outcome, 0) + 1
+        if outcome in ("listen_published", "listen_held"):
+            note_slot(quota, today)
+        if outcome == "listen_published":
+            clear_failure(quota, item.get("message_id"))
+
+
+def _queue_key(item):
+    """Stable, private key for one queued mail: a hash of its Gmail uid."""
+    return message_hash("uid:" + str(item.get("uid")))
+
+
+def _content_failure(quota, gmail, item, today, stats, notes):
+    """Count a content failure. Park the mail only after repeated nights. True when parked."""
+    note_failure(quota, item.get("message_id"))
+    if should_park(quota, item.get("message_id")) and gmail is not None:
+        gmail.mark_listen_held(item["uid"])
+        note_slot(quota, today)
+        stats["listen_held"] += 1
+        subject = (item.get("subject") or "").strip()
+        notes.append(f"Parked after failing on several nights: {subject}. Remove the Listen-held label to try again.")
+        log("listen parked after repeated failures")
+        return True
+    return False
+
+
+def _health_check(queue_rows, outcomes, today, notes, attention):
+    """Every Listen item still waiting is tracked by hash, and flagged when it lingers."""
+    # Listen mail still waiting, by message hash only (the repository is public).
+    pending_path = os.path.join(ROOT, "state", "listen-pending.json")
+    pending = _load(pending_path, {})
+    by_key = {_queue_key(row): row for row in queue_rows}
+    fresh = {}
+    for key, row in by_key.items():
+        outcome = outcomes.get(key)
+        if outcome in ("listen_published", "listen_held", "listen_duplicate"):
+            continue  # done, or with a person now
+        entry = dict(pending.get(key) or {"first_night": today, "nights": 0})
+        if entry.get("last_night") != today:
+            entry["nights"] = int(entry.get("nights") or 0) + 1
+            entry["last_night"] = today
+        if outcome:
+            entry["last_error"] = str(outcome)[:80]
+        fresh[key] = entry
+        subject = (row.get("subject") or "").strip()
+        if outcome:
+            notes.append(f"Not published yet, will retry: {subject} ({outcome}).")
+        if entry["nights"] >= WAITING_NIGHTS_FLAG:
+            attention.append(
+                f"Still waiting after {entry['nights']} nights: {subject}"
+                + (f" (last error: {entry['last_error']})" if entry.get("last_error") else "")
+                + "."
+            )
+    _save(pending_path, fresh)
 
 
 def _one_listen(item, gmail, client, tts, probe, concat, notes):
@@ -455,10 +647,13 @@ def _one_listen(item, gmail, client, tts, probe, concat, notes):
             return "listen_held"
         if has_dash(spoken_body):
             spoken_body = prepare_spoken(spoken_body)
-        spoken_body = re.sub(r"(?is)^for your run\..*(?:\n+|$)", "", spoken_body).strip()
+        # Drop a leaked "For your run. About N minutes." first line only. The old
+        # pattern ran with re.S, so ".*" ate the whole episode and every draft
+        # that began with that line was held as "short".
+        spoken_body = re.sub(r"(?i)\Afor your run\.[^\n]*\n*", "", spoken_body.lstrip()).strip()
         if len(spoken_body.split()) < 200:
-            _hold_listen(gmail, item, notes, ["short"])
-            return "listen_held"
+            # Not a privacy hold: the mail stays queued and is written again next run.
+            raise PerplexityError("episode came back too short", kind="content")
         title = scrubbed_title
         slug = slugify(title)
         dest = os.path.join(ROOT, "episodes", slug + ".mp3")

@@ -71,7 +71,8 @@ def load_config(path=None):
 def canonical_url(url):
     if not url:
         return ""
-    parts = urllib.parse.urlsplit(url.strip())
+    from gmail_client import unwrap_redirect
+    parts = urllib.parse.urlsplit(unwrap_redirect(url))
     query = urllib.parse.parse_qsl(parts.query, keep_blank_values=False)
     kept = [(k, v) for k, v in query if not k.lower().startswith("utm_") and k.lower() not in ("at_medium", "at_campaign")]
     return urllib.parse.urlunsplit((
@@ -417,6 +418,9 @@ def fill_text(item, fetch):
     except Exception:
         return "later"
     if status == 0:
+        return "later"
+    # A busy or broken site is not a paywall. Try again another night.
+    if status == 429 or status >= 500:
         return "later"
     if status in (401, 402, 403, 451) or status != 200:
         return "skip"

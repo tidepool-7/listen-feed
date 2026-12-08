@@ -3,8 +3,15 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 from write_episode import minutes_from_seconds, opening_line
+
+
+# A 60 minute episode takes Kokoro well under an hour on an Actions runner.
+# A hung voice process is killed here instead of eating the whole job.
+TTS_TIMEOUT_SECONDS = int(os.environ.get("TTS_TIMEOUT_SECONDS") or 75 * 60)
+TTS_ATTEMPTS = 2
 
 
 class AudioError(Exception):
@@ -13,16 +20,58 @@ class AudioError(Exception):
         self.public_message = public_message
 
 
+def _error_class(stderr):
+    """Only an exception class name from tts.py. Never text or paths."""
+    for line in reversed((stderr or "").splitlines()):
+        if line.startswith("tts-error: "):
+            name = line.split(": ", 1)[1].strip()
+            if name.replace("_", "").isalnum() and len(name) <= 60:
+                return name
+    return "unknown"
+
+
 def default_tts(src, dst):
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tts.py")
-    try:
-        subprocess.run(
-            [sys.executable, "-I", script, src, dst],
-            check=True,
-            capture_output=True,
-        )
-    except subprocess.CalledProcessError:
-        raise AudioError("tts failed") from None
+    reason = "unknown"
+    for attempt in range(TTS_ATTEMPTS):
+        try:
+            subprocess.run(
+                [sys.executable, "-I", script, src, dst],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=TTS_TIMEOUT_SECONDS,
+            )
+            return
+        except subprocess.TimeoutExpired:
+            reason = "timeout"
+            break  # a second try would not fit in the night either
+        except subprocess.CalledProcessError as exc:
+            reason = _error_class(exc.stderr)
+            if reason in ("NoSuchFile", "FileNotFoundError", "ModuleNotFoundError", "ImportError"):
+                break  # the voice is not installed; retrying cannot help
+            time.sleep(5 * (attempt + 1))
+    raise AudioError(f"tts failed: {reason}")
+
+
+def preflight(tts=None):
+    """Speak one short sentence before any mail is touched. Raises AudioError."""
+    tts = tts or default_tts
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "check.txt")
+        dst = os.path.join(tmp, "check.mp3")
+        with open(src, "w", encoding="utf-8") as fh:
+            fh.write("Voice check.\n")
+        tts(src, dst)
+        if not os.path.exists(dst) or os.path.getsize(dst) < 1000:
+            raise AudioError("tts failed: empty audio")
+
+
+def _publish(tmp_path, dest):
+    """Move a finished file into place in one step. A crash never leaves half an mp3."""
+    if not os.path.exists(tmp_path) or os.path.getsize(tmp_path) == 0:
+        raise AudioError("audio build failed: empty file")
+    os.replace(tmp_path, dest)
 
 
 def default_probe(path):
@@ -49,8 +98,9 @@ def _concat(intro, body, dest):
             ],
             check=True,
             capture_output=True,
+            timeout=15 * 60,
         )
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         raise AudioError("audio build failed") from None
 
 
@@ -60,9 +110,11 @@ def synthesize_script(text, dest, tts=None):
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "script.txt")
+        out = os.path.join(tmp, "script.mp3")
         with open(src, "w", encoding="utf-8") as fh:
             fh.write(text)
-        tts(src, dest)
+        tts(src, out)
+        _publish(out, dest)
 
 
 def synthesize_listen(body, dest, tts=None, probe=None, concat=None):
@@ -87,5 +139,7 @@ def synthesize_listen(body, dest, tts=None, probe=None, concat=None):
         with open(open_txt, "w", encoding="utf-8") as fh:
             fh.write(opening_line(minutes) + "\n")
         tts(open_txt, open_mp3)
-        concat(open_mp3, body_mp3, dest)
+        final = os.path.join(tmp, "episode.mp3")
+        concat(open_mp3, body_mp3, final)
+        _publish(final, dest)
     return minutes
