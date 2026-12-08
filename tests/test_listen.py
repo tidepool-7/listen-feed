@@ -77,6 +77,10 @@ class StyleTests(unittest.TestCase):
         self.assertIn("https://tidepool-7.github.io/listen-feed/", feed)
         self.assertIn("listen-the-24-fee-where-simple-software-still-overcharges-and-how-to-test-the", feed)
         self.assertIn("<itunes:block>Yes</itunes:block>", feed)
+        self.assertIn(
+            '<itunes:image href="https://tidepool-7.github.io/listen-feed/cover.jpg"/>',
+            feed,
+        )
 
 
 class ScrubTests(unittest.TestCase):
@@ -835,6 +839,14 @@ class ReadAloudTests(unittest.TestCase):
             self.assertIn("Andrew's Read-Aloud", feed)
             self.assertIn(secret + "/episodes/ada-example.mp3", feed)
             self.assertNotIn(article[:40], feed)
+            cover = "https://tidepool-7.github.io/listen-feed/" + secret + "/cover.jpg"
+            listen_cover = "https://tidepool-7.github.io/listen-feed/cover.jpg"
+            self.assertNotIn(listen_cover, feed)
+            self.assertIn(f"<image><url>{cover}</url>", feed)
+            # Channel art, plus the same art on the episode.
+            self.assertEqual(feed.count(f'<itunes:image href="{cover}"/>'), 2)
+            # The nightly publisher builds this feed through the same function.
+            self.assertIs(nightly.build_read_feed, feed_readaloud.build)
 
     def test_slug_matches_history(self):
         self.assertEqual(slugify("The $24 Fee. Where Simple Software Still Overcharges, and How to Test the Fix"),
@@ -869,6 +881,93 @@ class FeedBuilderTests(unittest.TestCase):
             self.assertIn("https://tidepool-7.github.io/listen-feed/episodes/sample.mp3", feed)
             real = open(os.path.join(ROOT, "feed.xml"), encoding="utf-8").read()
             self.assertIn("listen-the-24-fee", real)
+            self.assertIn(
+                '<itunes:image href="https://tidepool-7.github.io/listen-feed/cover.jpg"/>',
+                feed,
+            )
+
+    def test_readaloud_cover_meets_apple_rules(self):
+        covers = []
+        for name in os.listdir(ROOT):
+            path = os.path.join(ROOT, name, "cover.jpg")
+            if os.path.isfile(path) and feed_readaloud.valid_secret(name):
+                covers.append(path)
+        self.assertEqual(len(covers), 1)
+        path = covers[0]
+        listen = os.path.join(ROOT, "cover.jpg")
+        self.assertLess(os.path.getsize(path), 500 * 1024)
+        with open(path, "rb") as fh:
+            new_bytes = fh.read()
+        with open(listen, "rb") as fh:
+            old_bytes = fh.read()
+        self.assertNotEqual(new_bytes, old_bytes)
+        size, icc = _jpeg_info(path)
+        self.assertEqual(size, (3000, 3000, 3))
+        self.assertTrue(icc and (b"sRGB" in icc or b"s\x00R\x00G\x00B" in icc))
+        if shutil.which("ffmpeg") is None:
+            self.skipTest("ffmpeg is not installed")
+        new = _mean_rgb(path)
+        old = _mean_rgb(listen)
+        distance = sum((a - b) ** 2 for a, b in zip(new, old)) ** 0.5
+        self.assertGreater(distance, 40)
+        # Listen art is green. Read-aloud art is blue.
+        self.assertGreater(old[1], old[0])
+        self.assertGreater(old[1], old[2])
+        self.assertGreater(new[2], new[1])
+
+
+def _jpeg_info(path):
+    """Return ((width, height, components), icc_bytes) for a JPEG file."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:2] != b"\xff\xd8":
+        raise AssertionError("not a jpeg")
+    index = 2
+    size = None
+    icc_parts = {}
+    while index + 1 < len(data):
+        if data[index] != 0xFF:
+            index += 1
+            continue
+        while index < len(data) and data[index] == 0xFF:
+            index += 1
+        if index >= len(data):
+            break
+        marker = data[index]
+        index += 1
+        if marker in (0xD8, 0xD9) or marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            continue
+        if index + 2 > len(data):
+            break
+        length = int.from_bytes(data[index:index + 2], "big")
+        segment = data[index + 2:index + length]
+        if marker in (0xC0, 0xC1, 0xC2) and len(segment) >= 6:
+            height = int.from_bytes(segment[1:3], "big")
+            width = int.from_bytes(segment[3:5], "big")
+            size = (width, height, segment[5])
+        if marker == 0xE2 and segment.startswith(b"ICC_PROFILE\0") and len(segment) >= 14:
+            icc_parts[segment[12]] = segment[14:]
+        if marker == 0xDA:
+            break
+        index += length
+    icc = b"".join(icc_parts[key] for key in sorted(icc_parts))
+    return size, icc
+
+
+def _mean_rgb(path):
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-vframes", "1", "pipe:1"],
+        check=True, capture_output=True,
+    ).stdout
+    pixels = len(raw) // 3
+    red = green = blue = count = 0
+    for pixel in range(0, pixels, 80):
+        offset = pixel * 3
+        red += raw[offset]
+        green += raw[offset + 1]
+        blue += raw[offset + 2]
+        count += 1
+    return (red / count, green / count, blue / count)
 
 
 class MatrixGmail:
@@ -1854,6 +1953,27 @@ class FeedValidatorTests(unittest.TestCase):
     def test_the_committed_feed_is_valid(self):
         import validate_feed
         self.assertEqual(validate_feed.validate(ROOT, validate_feed.BASE), [])
+
+    def test_committed_readaloud_feed_uses_its_own_cover(self):
+        import validate_feed
+        found = []
+        for name in os.listdir(ROOT):
+            folder = os.path.join(ROOT, name)
+            if feed_readaloud.valid_secret(name) and os.path.isfile(os.path.join(folder, "feed.xml")):
+                found.append(name)
+        self.assertEqual(len(found), 1)
+        name = found[0]
+        folder = os.path.join(ROOT, name)
+        self.assertEqual(validate_feed.validate(folder, validate_feed.BASE + name + "/"), [])
+        with open(os.path.join(folder, "feed.xml"), encoding="utf-8") as fh:
+            feed = fh.read()
+        cover = validate_feed.BASE + name + "/cover.jpg"
+        self.assertNotIn(validate_feed.BASE + "cover.jpg", feed)
+        self.assertIn(f"<image><url>{cover}</url>", feed)
+        items = feed.count("<item>")
+        self.assertGreater(items, 0)
+        self.assertEqual(feed.count(f'<itunes:image href="{cover}"/>'), 1 + items)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "cover.jpg")))
 
 
 class NightCapTests(unittest.TestCase):

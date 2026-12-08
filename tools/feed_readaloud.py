@@ -78,6 +78,7 @@ def build(repo_root, secret, base_url, probe=None):
     items.sort(reverse=True)
     base = base_url.rstrip("/") + "/"
     show = base + secret + "/"
+    cover = show + "cover.jpg"
     escape = html.escape
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -93,8 +94,9 @@ def build(repo_root, secret, base_url, probe=None):
         "<itunes:explicit>false</itunes:explicit>",
         "<itunes:block>Yes</itunes:block>",
         "<googleplay:block>yes</googleplay:block>",
-        f'<itunes:image href="{escape(base)}cover.jpg"/>',
-        f"<image><url>{escape(base)}cover.jpg</url><title>Andrew's Read-Aloud</title>"
+        # Show art sits beside this feed. The Listen cover.jpg is a different show.
+        f'<itunes:image href="{escape(cover)}"/>',
+        f"<image><url>{escape(cover)}</url><title>Andrew's Read-Aloud</title>"
         f"<link>{escape(show)}</link></image>",
         '<itunes:category text="Society &amp; Culture"/>',
     ]
@@ -109,6 +111,7 @@ def build(repo_root, secret, base_url, probe=None):
             f"<pubDate>{email.utils.formatdate(ts)}</pubDate>",
             f"<itunes:duration>{dur}</itunes:duration>",
             "<itunes:block>Yes</itunes:block>",
+            f'<itunes:image href="{escape(cover)}"/>',
             "</item>",
         ]
     out += ["</channel>", "</rss>", ""]
