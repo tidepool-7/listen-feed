@@ -5,20 +5,29 @@ GitHub Actions cron is UTC and does not follow daylight saving time.
 00:45 UTC while standard time is in effect. The workflow fires at both
 hours. This gate keeps only the run that actually lands in the evening
 window, with room for a late Actions start.
+
+GitHub does not promise when a scheduled run starts. In December 2026 the
+7:45 PM runs started between 11:18 PM and 3:58 AM Toronto time, so a narrow
+7:30 to 8:40 PM window threw every scheduled night away. A scheduled run now
+counts any time from 7:30 PM until 6 AM. All of those runs share one "night"
+(the evening's date), so the 3 a night cap still holds across late and
+duplicate runs.
 """
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-# 7:30 PM through 8:40 PM. The 7:45 PM run still counts if Actions is late.
-# 8:45 PM is the other season's cron and must not pass.
+# 7:30 PM through 5:59 AM. A late scheduled run still does the night's work.
+# The 6:45 PM run (the other season's cron) is still too early and skips.
 WINDOW_START = 19 * 60 + 30
-WINDOW_END = 20 * 60 + 40
+WINDOW_END = 6 * 60  # next morning, exclusive
+# A run before noon belongs to the previous evening's night.
+NIGHT_ROLLOVER_HOUR = 12
 
 
 def toronto_now(now=None):
@@ -31,7 +40,14 @@ def toronto_now(now=None):
 
 def in_evening_window(dt):
     minutes = dt.hour * 60 + dt.minute
-    return WINDOW_START <= minutes <= WINDOW_END
+    return minutes >= WINDOW_START or minutes < WINDOW_END
+
+
+def night_date(dt):
+    """The evening a run belongs to. 2 AM on the 8th is the night of the 7th."""
+    if dt.hour < NIGHT_ROLLOVER_HOUR:
+        return (dt - timedelta(days=1)).date()
+    return dt.date()
 
 
 def gate_decision(event_name, now=None):

@@ -3,10 +3,14 @@ name: Nightly listen
 on:
   schedule:
     # 7:45 PM America/Toronto. Cron is UTC and does not follow daylight saving.
-    # Daylight time: 23:45 UTC. Standard time: 00:45 UTC. The job checks the
-    # Toronto clock and leaves the other run as a no-op.
+    # Daylight time: 23:45 UTC. Standard time: 00:45 UTC. GitHub often starts
+    # scheduled runs hours late (Dec 2026: 11:18 PM to 3:58 AM Toronto), and
+    # sometimes drops one, so there is a backup at 02:15 UTC. The clock gate
+    # accepts 7:30 PM to 6 AM Toronto, and every run that night shares one
+    # 3 episode cap, so extra or late runs never publish more.
     - cron: "45 23 * * *"
     - cron: "45 0 * * *"
+    - cron: "15 2 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -63,6 +67,7 @@ jobs:
 
       - name: Install voice
         if: steps.gate.outputs.run == 'true'
+        timeout-minutes: 15
         env:
           KOKORO_DIR: /home/runner/kokoro
         run: bash tools/setup_tts.sh
@@ -70,6 +75,8 @@ jobs:
       - name: Publish
         id: nightly
         if: steps.gate.outputs.run == 'true'
+        # Leaves time for the commit step even if the voice hangs.
+        timeout-minutes: 140
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
@@ -81,19 +88,45 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && 'true' || 'false' }}
           NIGHTLY_FEED: ${{ github.event.inputs.feed || 'both' }}
+          NIGHT_BUDGET_MINUTES: "110"
+          # "Published" Gmail labels wait in this file until the push succeeds.
+          LABEL_ACTIONS_PATH: ${{ runner.temp }}/listen-label-actions.json
         run: python3 -u tools/nightly.py
 
-      - name: Commit and push
-        if: always() && steps.gate.outputs.run == 'true'
+      - name: Check feeds, commit and push
+        id: push
+        if: always() && steps.gate.outputs.run == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        timeout-minutes: 15
         env:
           READALOUD_PATH_SECRET: ${{ secrets.READALOUD_PATH_SECRET }}
         run: |
           set -euo pipefail
+          # Nothing goes out unless both feeds match their audio files.
+          if ! python3 -u tools/validate_feed.py; then
+            echo "feed check failed: nothing pushed; requests stay queued for the next run"
+            exit 1
+          fi
           python3 -u tools/commit_nightly.py
-          # Quiet push. Retry on a transient network error. Do not print paths.
-          for wait in 2 4 8 16; do
-            git push -q origin HEAD && exit 0
+          # One commit with audio, feed and state together. Retry a network
+          # error, and rebase onto anything pushed meanwhile. Do not print paths.
+          for wait in 5 15 30 60; do
+            if git push -q origin "HEAD:$GITHUB_REF_NAME"; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             sleep "$wait"
+            git pull -q --rebase origin "$GITHUB_REF_NAME" || { git rebase --abort || true; echo "rebase conflict"; break; }
+            python3 -u tools/validate_feed.py >/dev/null || { echo "feed check failed after rebase"; break; }
           done
-          echo "git push failed"
+          echo "git push failed: requests stay queued for the next run"
           exit 1
+
+      - name: Mark mail published
+        # Only after the audio is on GitHub. Otherwise the mail stays queued.
+        if: always() && steps.push.outputs.pushed == 'true'
+        timeout-minutes: 10
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          LABEL_ACTIONS_PATH: ${{ runner.temp }}/listen-label-actions.json
+        run: python3 -u tools/finalize_labels.py

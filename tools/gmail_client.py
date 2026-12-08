@@ -6,6 +6,7 @@ import email
 import imaplib
 import re
 import smtplib
+import time
 from datetime import datetime, timezone
 from email.header import decode_header, make_header
 from email.message import EmailMessage
@@ -30,6 +31,14 @@ PIPELINE_LABELS = (
 # Go-live of this publisher. Older Listen mail was already spoken.
 LISTEN_GO_LIVE = datetime(2026, 12, 5, 20, 0, tzinfo=timezone.utc)
 READALOUD_MAIL_LIMIT = 50
+# The nightly report. It must not start with "Listen": Andrew's Gmail filter
+# (from and to himself, subject "Listen:") labels it Listen, and the next night
+# read the old "Listen nightly" report as a finished episode, held it for the
+# initials in it, and spent one of the 3 nightly slots on it.
+SUMMARY_SUBJECT = "Podcast nightly report"
+SUMMARY_SUBJECT_ATTENTION = "Podcast nightly report: needs a look"
+# Reports sent by this workflow, old and new. Never queued as an episode.
+SUMMARY_SUBJECTS = ("listen nightly", "podcast nightly report")
 # Read-aloud requests: a self-sent mail with one article link. Found by subject,
 # like a Listen request, so no Gmail label or filter is needed.
 READALOUD_REQUEST_PREFIX = "read-aloud request:"
@@ -88,6 +97,38 @@ def norm_title(text):
     if cleaned in ("", "listen"):
         return ""
     return cleaned
+
+
+def is_summary_subject(subject):
+    text = re.sub(r"\s+", " ", (subject or "").strip().lower())
+    text = re.sub(r"^(re|fw|fwd):\s*", "", text)
+    return any(text.startswith(prefix) for prefix in SUMMARY_SUBJECTS)
+
+
+def unwrap_redirect(url):
+    """Follow Gmail and Google click-tracking wrappers to the real article.
+
+    https://www.google.com/url?q=https://example.com/a&source=gmail&... is what
+    a link pasted into Gmail on a phone can become. Fetching the wrapper gets a
+    "Redirect Notice" page, which looked like a too-short article, so every
+    Read-aloud request on 7 Dec 2026 was closed as "not free to read".
+    """
+    import html as _html
+    import urllib.parse as _parse
+    text = _html.unescape((url or "").strip())
+    for _ in range(3):
+        parts = _parse.urlsplit(text)
+        host = (parts.hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        if not (host.startswith("google.") and parts.path == "/url"):
+            break
+        query = dict(_parse.parse_qsl(parts.query))
+        target = query.get("q") or query.get("url") or ""
+        if not re.match(r"https?://", target):
+            break
+        text = target
+    return text
 
 
 def keep_listen(when, title, feed_titles, force, cutoff=None):
@@ -312,6 +353,7 @@ def readaloud_request_url(body):
         stripped = line.strip().strip("<>").strip()
         if not re.fullmatch(r"https?://\S+", stripped):
             continue
+        stripped = unwrap_redirect(stripped)
         if unsafe_url(stripped):
             continue
         host = stripped.split("/")[2].split("@")[-1].split(":")[0].lower()
@@ -338,14 +380,22 @@ class GmailClient:
             return self.connection
         if not self.address or not self.password:
             raise GmailError("gmail not configured")
-        try:
-            mail = imaplib.IMAP4_SSL(IMAP_HOST)
-            mail.debug = 0
-            mail.login(self.address, self.password)
-        except imaplib.IMAP4.error:
-            raise GmailError("gmail login failed") from None
-        except OSError:
-            raise GmailError("gmail network error") from None
+        mail = None
+        for attempt in range(4):
+            try:
+                mail = imaplib.IMAP4_SSL(IMAP_HOST, timeout=60)
+                mail.debug = 0
+                mail.login(self.address, self.password)
+                break
+            except imaplib.IMAP4.abort:
+                pass  # dropped connection; try again
+            except imaplib.IMAP4.error:
+                raise GmailError("gmail login failed") from None
+            except OSError:
+                pass
+            if attempt == 3:
+                raise GmailError("gmail network error") from None
+            time.sleep(10 * (attempt + 1))
         self.connection = mail
         self._select_all(mail)
         return mail
@@ -496,24 +546,30 @@ class GmailClient:
     def mark_readaloud_held(self, uid):
         self.store_labels(uid, add=("Read-aloud-held",), remove=("Read aloud",))
 
-    def send_summary(self, body):
+    def send_summary(self, body, attention=False):
         """Send only to the same account. Never anywhere else."""
         if not self.address or "@" not in self.address:
             raise GmailError("summary skipped: address missing")
         message = EmailMessage()
-        message["Subject"] = "Listen nightly"
+        message["Subject"] = SUMMARY_SUBJECT_ATTENTION if attention else SUMMARY_SUBJECT
         message["From"] = self.address
         message["To"] = self.address
         message.set_content(body)
-        try:
-            with smtplib.SMTP(SMTP_HOST, 587, timeout=30) as smtp:
-                smtp.ehlo()
-                smtp.starttls()
-                smtp.ehlo()
-                smtp.login(self.address, self.password)
-                smtp.sendmail(self.address, [self.address], message.as_string())
-        except (smtplib.SMTPException, OSError):
-            raise GmailError("summary email failed") from None
+        for attempt in range(3):
+            try:
+                with smtplib.SMTP(SMTP_HOST, 587, timeout=30) as smtp:
+                    smtp.ehlo()
+                    smtp.starttls()
+                    smtp.ehlo()
+                    smtp.login(self.address, self.password)
+                    smtp.sendmail(self.address, [self.address], message.as_string())
+                return
+            except smtplib.SMTPAuthenticationError:
+                break
+            except (smtplib.SMTPException, OSError):
+                if attempt < 2:
+                    time.sleep(10 * (attempt + 1))
+        raise GmailError("summary email failed")
 
     def queue(self):
         """Oldest-first Listen items, and Read aloud items, without logging text."""
@@ -563,7 +619,7 @@ def public_summary(stats):
 
 def private_summary(stats, notes):
     """Email body. Notes may name subjects. Never print this."""
-    lines = ["Listen nightly.", public_summary(stats), ""]
+    lines = ["Podcast nightly report.", public_summary(stats), ""]
     for note in notes or []:
         lines.append(note)
     lines.append("")

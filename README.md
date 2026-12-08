@@ -12,9 +12,20 @@ A GitHub Actions workflow publishes new audio. It reads Gmail, writes a Listen e
 
 ## What a night does
 
-The workflow runs at about 7:45 PM America/Toronto. Actions cron is UTC and does not follow daylight saving, so the workflow is scheduled at both 23:45 UTC and 00:45 UTC. A clock check keeps the run that actually falls between 7:30 and 8:40 PM Toronto time. The other run exits immediately. You can also start it by hand with "Run workflow".
+The workflow runs at about 7:45 PM America/Toronto. Actions cron is UTC and does not follow daylight saving, so the workflow is scheduled at 23:45 UTC and 00:45 UTC, plus a backup at 02:15 UTC. GitHub often starts scheduled runs hours late (in December 2026 they started between 11:18 PM and 3:58 AM), so a clock check accepts any run from 7:30 PM to 6 AM Toronto time. Every run in that span belongs to the same night (the evening's date) and shares one cap. You can also start it by hand with "Run workflow".
 
-One night publishes at most 3 Listen episodes, oldest mail first. A second run the same Toronto date does not take another batch, including the second cron and a manual run. Use the `force` input when you really want more the same day. A failure stops the queue instead of skipping to the next email. The same email is parked for you (label `Listen-held`) after it fails on two nights, so one bad message cannot block the queue forever. Held mail is not replaced with a later episode in order to fill the cap.
+One night publishes at most 3 Listen episodes, oldest mail first. A second run the same night does not take another batch, including the extra crons and a manual run. Use the `force` input when you really want more the same day. Each episode is made on its own: if one fails, the others still go out, and the failed mail stays in the queue for the next run. A Perplexity outage or a voice error never parks mail. An episode that comes back unusable (too short, for example) is retried, and is parked for you (label `Listen-held`) only after it fails on two nights. Held mail is not replaced with a later episode in order to fill the cap.
+
+What keeps a night from failing silently:
+
+- Perplexity calls retry with backoff on 429, 5xx, timeouts and network errors. A 401, 402 or 403 (key or prepaid balance) stops requests for the night and says so.
+- The voice is checked with one sentence before any mail is touched. A voice call that fails is tried once more and has a time limit.
+- Audio is built in a temporary folder and moved into `episodes/` only when finished.
+- Both feeds are checked against their audio files (XML, unique GUIDs, valid dates, durations, enclosure sizes) before anything is committed. A bad feed is not pushed.
+- Gmail labels that close a request ("published") are applied only after the push succeeds. If the push fails, the request is still queued tomorrow.
+- `state/listen-pending.json` tracks every queued Listen mail by hash only. A request that failed tonight, or has waited two nights, is listed under "NEEDS A LOOK" in the nightly report, and the run is marked failed in Actions (GitHub also emails you about a failed run).
+
+The nightly report goes only to `GMAIL_ADDRESS`, with the subject "Podcast nightly report" (or "Podcast nightly report: needs a look"). It no longer starts with "Listen", because a Gmail filter that labels self-sent "Listen:" mail was turning the old "Listen nightly" report into a fake episode. Reports are never queued as episodes, old or new.
 
 Read-aloud is separate, and capped at 2 items a night (see `sources/readaloud.json`). The first time a source is seen, only its newest readable item is published. The older archive is marked seen and is not read later. After that, only new items are eligible.
 

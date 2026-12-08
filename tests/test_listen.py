@@ -178,9 +178,18 @@ class QueueTests(unittest.TestCase):
         self.assertFalse(toronto.in_evening_window(at(18, 45)))  # standard-time cron in summer
         self.assertTrue(toronto.in_evening_window(at(19, 45)))
         self.assertTrue(toronto.in_evening_window(at(20, 40)))
-        self.assertFalse(toronto.in_evening_window(at(20, 45)))  # daylight cron in winter
+        # Late GitHub starts still count (seen in Dec 2026: 11:18 PM to 3:58 AM).
+        self.assertTrue(toronto.in_evening_window(at(20, 45)))
+        self.assertTrue(toronto.in_evening_window(at(23, 39)))
+        self.assertTrue(toronto.in_evening_window(at(3, 58)))
+        self.assertFalse(toronto.in_evening_window(at(6, 0)))
+        self.assertFalse(toronto.in_evening_window(at(14, 0)))
         self.assertTrue(toronto.gate_decision("workflow_dispatch", at(8, 0)))
         self.assertFalse(toronto.gate_decision("schedule", at(18, 45)))
+        self.assertTrue(toronto.gate_decision("schedule", at(3, 58)))
+        # A 3:58 AM run belongs to the night before, so it shares that night's cap.
+        self.assertEqual(toronto.night_date(datetime(2026, 12, 8, 3, 58)).isoformat(), "2026-12-07")
+        self.assertEqual(toronto.night_date(datetime(2026, 12, 7, 19, 45)).isoformat(), "2026-12-07")
 
 
 class GmailTests(unittest.TestCase):
@@ -1457,3 +1466,272 @@ class QueueSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BulletproofTests(NightlyTests):
+    """Failure modes found on 5 to 7 Dec 2026."""
+
+    def _request(self, uid, subject="Listen request: Habits", body=None):
+        return {
+            "uid": uid,
+            "message_id": f"m{uid}",
+            "kind": "request",
+            "date": int(uid),
+            "subject": subject,
+            "body": body or "A plain topic with no private names in it at all.\n",
+        }
+
+    def test_leaked_opening_line_no_longer_erases_the_episode(self):
+        class OpeningClient(FakeClient):
+            def complete(self, instructions, user_text, **kw):
+                result = super().complete(instructions, user_text, **kw)
+                if "Task: cold open" in user_text:
+                    result.text = "For your run. About 30 minutes.\n\n" + result.text
+                return result
+
+        gmail = FakeGmail([self._request("1")])
+        code, public = self._run(gmail, OpeningClient())
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.published, ["1"])
+        self.assertEqual(gmail.held, [])
+
+    def test_short_draft_is_retried_not_held(self):
+        class ShortClient(FakeClient):
+            def complete(self, instructions, user_text, **kw):
+                return perplexity.Result("Too short.", [])
+
+        gmail = FakeGmail([self._request("1")])
+        code, public = self._run(gmail, ShortClient())
+        self.assertEqual(code, 1)
+        self.assertEqual(gmail.held, [])  # still queued for the next night
+        self.assertEqual(gmail.published, [])
+        self.assertIn("too short", gmail.sent[0])
+        self.assertIn("Habits", gmail.sent[0])
+        self.assertNotIn("Habits", public)
+
+    def test_one_bad_item_does_not_stop_the_rest(self):
+        items = [self._request("1", "Listen request: First"), self._request("2", "Listen request: Second")]
+        calls = {"n": 0}
+
+        def tts(src, dst):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise nightly.AudioError("tts failed: ValueError")
+            self.tts(src, dst)
+
+        self.tts_backup = self.tts
+        gmail = FakeGmail(items)
+        options = nightly.Options(dry_run=False, force=True, feed="listen")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = nightly.run(options, gmail=gmail, client=FakeClient(), tts=tts,
+                               probe=self.probe, concat=self.concat)
+        self.assertEqual(code, 1)
+        self.assertEqual(gmail.published, ["2"])
+        self.assertEqual(gmail.held, [])
+        self.assertIn("tts failed: ValueError", buf.getvalue())
+
+    def test_account_error_blocks_requests_but_not_scripts(self):
+        class BrokeClient(FakeClient):
+            def complete(self, *a, **kw):
+                raise perplexity.PerplexityError("perplexity HTTP 402", kind="account")
+
+        script = {
+            "uid": "3", "message_id": "m3", "kind": "script", "date": 3,
+            "subject": "Listen: Ready made",
+            "body": "Ready made\n\n" + ("This is the spoken script for a run. " * 20),
+        }
+        gmail = FakeGmail([self._request("1"), self._request("2", "Listen request: Two"), script])
+        client = BrokeClient()
+        code, public = self._run(gmail, client)
+        self.assertEqual(code, 1)
+        self.assertEqual(gmail.published, ["3"])
+        self.assertEqual(gmail.held, [])
+        self.assertIn("top up", gmail.sent[0])
+
+    def test_nightly_report_is_never_queued_as_an_episode(self):
+        report = {
+            "uid": "9", "message_id": "m9", "kind": "script", "date": 9,
+            "subject": "Listen nightly",
+            "body": "Listen nightly.\nHeld: something (NI, TC).\n" + ("filler words " * 30),
+        }
+        gmail = FakeGmail([report])
+        code, public = self._run(gmail, FakeClient(), force=False)
+        self.assertEqual(gmail.held, [])
+        self.assertEqual(gmail.published, [])
+        self.assertIn("reports-ignored 1", public)
+        self.assertTrue(gmail_client.is_summary_subject("Podcast nightly report: needs a look"))
+
+    def test_health_check_flags_a_request_waiting_two_nights(self):
+        class DownClient(FakeClient):
+            def complete(self, *a, **kw):
+                raise perplexity.PerplexityError("perplexity HTTP 503", kind="transient")
+
+        gmail = FakeGmail([self._request("1")])
+        options = nightly.Options(dry_run=False, force=True, feed="listen")
+        for night in (datetime(2026, 12, 8, 20, 0), datetime(2026, 12, 9, 20, 0)):
+            with redirect_stdout(io.StringIO()):
+                code = nightly.run(options, gmail=gmail, client=DownClient(), tts=self.tts,
+                                   probe=self.probe, concat=self.concat, now=night)
+            self.assertEqual(code, 1)
+        self.assertIn("Still waiting after 2 nights", gmail.sent[-1])
+        pending = json.load(open(os.path.join(self.tmp, "state", "listen-pending.json")))
+        self.assertEqual(len(pending), 1)
+        entry = list(pending.values())[0]
+        self.assertEqual(entry["nights"], 2)
+        self.assertNotIn("Habits", json.dumps(pending))  # public repo: hashes only
+
+    def test_published_labels_wait_for_the_push(self):
+        path = os.path.join(self.tmp, "labels.json")
+        os.environ["LABEL_ACTIONS_PATH"] = path
+        try:
+            gmail = FakeGmail([self._request("1")])
+            code, public = self._run(gmail, FakeClient())
+        finally:
+            os.environ.pop("LABEL_ACTIONS_PATH", None)
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.published, [])
+        actions = json.load(open(path))
+        self.assertEqual(actions, [{"how": "listen_published", "uid": "1"}])
+        import finalize_labels
+        self.assertEqual(finalize_labels.apply(actions, gmail), (1, 0))
+        self.assertEqual(gmail.published, ["1"])
+
+    def test_partial_audio_never_lands_in_episodes(self):
+        def concat(_intro, _body, dest):
+            raise nightly.AudioError("audio build failed")
+
+        gmail = FakeGmail([self._request("1")])
+        options = nightly.Options(dry_run=False, force=True, feed="listen")
+        with redirect_stdout(io.StringIO()):
+            nightly.run(options, gmail=gmail, client=FakeClient(), tts=self.tts,
+                        probe=self.probe, concat=concat)
+        self.assertEqual(os.listdir(os.path.join(self.tmp, "episodes")), [])
+
+
+class RetryAndPathTests(unittest.TestCase):
+    def test_kokoro_dir_without_a_trailing_slash(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import tts
+        old = os.environ.get("KOKORO_DIR")
+        os.environ["KOKORO_DIR"] = "/home/runner/kokoro"
+        try:
+            model, voices = tts.model_paths()
+        finally:
+            if old is None:
+                os.environ.pop("KOKORO_DIR", None)
+            else:
+                os.environ["KOKORO_DIR"] = old
+        self.assertEqual(model, "/home/runner/kokoro/kokoro-v1.0.int8.onnx")
+        self.assertEqual(voices, "/home/runner/kokoro/voices-v1.0.bin")
+        self.assertEqual([c for c in tts.chunks_of("***\n\nReal words.") if c], ["Real words."])
+
+    def test_perplexity_retries_busy_then_succeeds(self):
+        import urllib.error
+        attempts = {"n": 0}
+
+        def opener(request):
+            attempts["n"] += 1
+            if attempts["n"] < 3:
+                raise urllib.error.HTTPError(request.full_url, 429, "busy", {}, None)
+            return json.dumps({"output_text": "ok"}).encode()
+
+        client = perplexity.PerplexityClient(api_key="k", opener=opener, sleep=lambda _s: None)
+        self.assertEqual(client.complete("i", "u").text, "ok")
+        self.assertEqual(attempts["n"], 3)
+        self.assertEqual(client.calls, 1)  # retries do not use up the call cap
+
+    def test_perplexity_balance_error_is_not_retried(self):
+        import urllib.error
+        attempts = {"n": 0}
+
+        def opener(request):
+            attempts["n"] += 1
+            raise urllib.error.HTTPError(request.full_url, 402, "pay", {}, None)
+
+        client = perplexity.PerplexityClient(api_key="k", opener=opener, sleep=lambda _s: None)
+        with self.assertRaises(perplexity.PerplexityError) as caught:
+            client.complete("i", "u")
+        self.assertEqual(caught.exception.kind, "account")
+        self.assertEqual(attempts["n"], 1)
+
+    def test_call_cap_is_per_episode(self):
+        client = perplexity.PerplexityClient(api_key="k", opener=lambda r: b'{"output_text": "x"}', max_calls=2)
+        client.complete("i", "u")
+        client.complete("i", "u")
+        client.reset()
+        client.complete("i", "u")
+
+    def test_google_redirect_links_are_unwrapped(self):
+        wrapped = ("https://www.google.com/url?q=https://barnabaspiper.com/2026/12/discipleship-isnt-a-program.html"
+                   "&amp;source=gmail&amp;ust=1796730428084000&amp;sa=E")
+        self.assertEqual(
+            gmail_client.readaloud_request_url(wrapped + "\n"),
+            "https://barnabaspiper.com/2026/12/discipleship-isnt-a-program.html",
+        )
+        self.assertEqual(
+            readaloud.canonical_url(wrapped),
+            "https://barnabaspiper.com/2026/12/discipleship-isnt-a-program.html",
+        )
+
+    def test_busy_site_is_later_not_skipped(self):
+        item = readaloud.Item("x", "X", "https://example.com/a", "A")
+        self.assertEqual(readaloud.fill_text(item, lambda url: (503, "")), "later")
+        self.assertEqual(readaloud.fill_text(item, lambda url: (429, "")), "later")
+        self.assertEqual(readaloud.fill_text(item, lambda url: (402, "")), "skip")
+
+
+class FeedValidatorTests(unittest.TestCase):
+    def test_validator_catches_a_bad_feed(self):
+        import validate_feed
+        tmp = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(tmp, "episodes"))
+            with open(os.path.join(tmp, "episodes", "a.mp3"), "wb") as fh:
+                fh.write(b"x" * 2000)
+            base = "https://example.com/feed/"
+            good = (
+                '<?xml version="1.0"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+                "<channel><title>T</title><itunes:block>Yes</itunes:block>"
+                "<item><title>A</title><guid>g1</guid><pubDate>Fri, 04 Dec 2026 01:13:49 -0000</pubDate>"
+                "<itunes:duration>60</itunes:duration>"
+                f'<enclosure url="{base}episodes/a.mp3" length="2000" type="audio/mpeg"/></item>'
+                "</channel></rss>"
+            )
+            with open(os.path.join(tmp, "feed.xml"), "w") as fh:
+                fh.write(good)
+            self.assertEqual(validate_feed.validate(tmp, base), [])
+            with open(os.path.join(tmp, "feed.xml"), "w") as fh:
+                fh.write(good.replace('length="2000"', 'length="5"').replace("</channel>",
+                         "<item><title>B</title><guid>g1</guid><pubDate>nope</pubDate>"
+                         "<itunes:duration>0</itunes:duration>"
+                         f'<enclosure url="{base}episodes/b.mp3" length="1" type="audio/mpeg"/></item></channel>'))
+            problems = " ".join(validate_feed.validate(tmp, base))
+            for expected in ("length does not match", "duplicate guid", "bad pubDate", "bad duration", "audio file missing"):
+                self.assertIn(expected, problems)
+            with open(os.path.join(tmp, "feed.xml"), "w") as fh:
+                fh.write(good[:-20])
+            self.assertEqual(validate_feed.validate(tmp, base), ["feed.xml is not valid XML"])
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_the_committed_feed_is_valid(self):
+        import validate_feed
+        self.assertEqual(validate_feed.validate(ROOT, validate_feed.BASE), [])
+
+
+class NightCapTests(unittest.TestCase):
+    def test_readaloud_cap_is_shared_by_every_run_in_a_night(self):
+        quota = {}
+        self.assertEqual(nightly._readaloud_used(quota, "2026-12-07"), (0, 0))
+        nightly._note_readaloud(quota, "2026-12-07", rss=2)
+        nightly._note_readaloud(quota, "2026-12-07", requests=1)
+        self.assertEqual(nightly._readaloud_used(quota, "2026-12-07"), (2, 1))
+        self.assertEqual(nightly._readaloud_used(quota, "2026-12-08"), (0, 0))
+
+    def test_listen_cap_is_shared_by_a_late_run(self):
+        evening = nightly._toronto_date(datetime(2026, 12, 7, 19, 50))
+        late = nightly._toronto_date(datetime(2026, 12, 8, 3, 58))
+        self.assertEqual(evening, late)
+        state = {"toronto_date": evening, "slots_used": 3}
+        self.assertEqual(listen_queue.slots_remaining(state, late), 0)

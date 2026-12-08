@@ -15,10 +15,22 @@ for f in sorted(os.listdir(ep_dir)):
     slug = f[:-4]; p = os.path.join(ep_dir, f)
     title = titles.get(slug, slug.replace('-', ' ').capitalize())
     desc = 'A Listen episode for your run.'
-    dur = float(subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',p],capture_output=True,text=True).stdout.strip())
+    probe = subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',p],capture_output=True,text=True).stdout.strip()
+    try:
+        dur = float(probe)
+    except ValueError:
+        sys.exit('feed build stopped: an episode file is not readable audio')
+    if os.path.getsize(p) == 0 or dur <= 0:
+        sys.exit('feed build stopped: an episode file is empty')
     if slug not in meta: meta[slug] = time.time() + len(meta)  # stable order for a batch
     items.append((meta[slug], slug, title, desc, os.path.getsize(p), int(dur)))
-json.dump(meta, open(meta_path,'w'), indent=1)
+def _atomic_write(path, text):
+    # Write beside the target, then swap in one step. A crash never leaves half a feed.
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+_atomic_write(meta_path, json.dumps(meta, indent=1))
 items.sort(reverse=True)
 e = html.escape
 out = ['<?xml version="1.0" encoding="UTF-8"?>',
@@ -37,5 +49,5 @@ for ts, slug, title, desc, size, dur in items:
             f'<pubDate>{email.utils.formatdate(ts)}</pubDate>',
             f'<itunes:duration>{dur}</itunes:duration>', '</item>']
 out += ['</channel>', '</rss>']
-open(os.path.join(here, 'feed.xml'), 'w').write('\n'.join(out) + '\n')
+_atomic_write(os.path.join(here, 'feed.xml'), '\n'.join(out) + '\n')
 print(len(items), 'episodes ->', base + 'feed.xml')
