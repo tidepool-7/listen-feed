@@ -403,25 +403,57 @@ class GmailClient:
             return self.connection
         if not self.address or not self.password:
             raise GmailError("gmail not configured")
-        mail = None
         for attempt in range(4):
             try:
                 mail = imaplib.IMAP4_SSL(IMAP_HOST, timeout=60)
                 mail.debug = 0
                 mail.login(self.address, self.password)
-                break
+                self.connection = mail
+                # Selecting the mailbox can drop the socket too. Retry the login.
+                self._select_all(mail)
+                return mail
             except imaplib.IMAP4.abort:
-                pass  # dropped connection; try again
+                self._drop()  # dropped connection; try again
             except imaplib.IMAP4.error:
+                self._drop()
                 raise GmailError("gmail login failed") from None
             except OSError:
-                pass
+                self._drop()
             if attempt == 3:
                 raise GmailError("gmail network error") from None
-            time.sleep(10 * (attempt + 1))
-        self.connection = mail
-        self._select_all(mail)
-        return mail
+            self._pause(attempt)
+        raise GmailError("gmail network error")
+
+    def _drop(self):
+        """Forget a socket Gmail has already closed."""
+        self.connection = None
+
+    def _pause(self, attempt):
+        time.sleep(10 * (attempt + 1))
+
+    def _imap(self, fn):
+        """Run one mailbox command. A dropped socket is logged in again.
+
+        Login already retries abort. Search, fetch and label updates did not,
+        so a disconnect during the prune scan (8 Dec 2026: "prune failed: abort")
+        escaped as a raw IMAP abort and failed the whole nightly job after the
+        episodes were already made. abort is a subclass of IMAP4.error, so it
+        has to be caught first.
+        """
+        for attempt in range(4):
+            try:
+                return fn(self.connect())
+            except imaplib.IMAP4.abort:
+                self._drop()
+            except OSError:
+                self._drop()
+            except imaplib.IMAP4.error:
+                self._drop()
+                raise GmailError("gmail command failed") from None
+            if attempt == 3:
+                raise GmailError("gmail network error") from None
+            self._pause(attempt)
+        raise GmailError("gmail network error")
 
     def _select_all(self, mail):
         mailbox = self._all_mail_name(mail)
@@ -450,80 +482,85 @@ class GmailClient:
 
         Does not create Listen or Read aloud. Does not log mailbox contents.
         """
-        mail = self.connect()
-        status, rows = mail.list()
-        if status != "OK":
-            raise GmailError("gmail label list failed")
-        names = mailbox_names(rows)
-        for label in PIPELINE_LABELS:
-            if has_label(names, label):
-                continue
-            created, _ = mail.create(_mailbox_arg(label))
-            if created != "OK":
-                raise GmailError("gmail label create failed")
-            names.add(label)
-        return names
+        def run(mail):
+            status, rows = mail.list()
+            if status != "OK":
+                raise GmailError("gmail label list failed")
+            names = mailbox_names(rows)
+            for label in PIPELINE_LABELS:
+                if has_label(names, label):
+                    continue
+                created, _ = mail.create(_mailbox_arg(label))
+                if created != "OK":
+                    raise GmailError("gmail label create failed")
+                names.add(label)
+            return names
+        return self._imap(run)
 
     def fetch_headers(self, uids):
         """INTERNALDATE and Subject only. No message bodies."""
-        found = {}
         if not uids:
-            return found
-        mail = self.connect()
+            return {}
         pending = [str(uid) for uid in uids]
-        for start in range(0, len(pending), 40):
-            chunk = pending[start:start + 40]
-            status, data = mail.uid(
-                "FETCH",
-                ",".join(chunk),
-                "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT)])",
-            )
-            if status != "OK":
-                raise GmailError("gmail header fetch failed")
-            found.update(parse_header_fetch(data))
-        return found
+
+        def run(mail):
+            found = {}
+            for start in range(0, len(pending), 40):
+                chunk = pending[start:start + 40]
+                status, data = mail.uid(
+                    "FETCH",
+                    ",".join(chunk),
+                    "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT)])",
+                )
+                if status != "OK":
+                    raise GmailError("gmail header fetch failed")
+                found.update(parse_header_fetch(data))
+            return found
+        return self._imap(run)
 
     def search(self, raw_query):
-        mail = self.connect()
-        # imaplib sends each argument unchanged. A query with spaces or
-        # quotes must already be one quoted IMAP string, or Gmail answers
-        # BAD "Could not parse command".
-        status, data = mail.uid("SEARCH", "X-GM-RAW", imap_quote(raw_query))
-        if status != "OK" or not data or not data[0]:
-            return []
-        blob = data[0].decode("utf-8", "replace") if isinstance(data[0], bytes) else str(data[0])
-        return [part for part in blob.split() if part]
+        def run(mail):
+            # imaplib sends each argument unchanged. A query with spaces or
+            # quotes must already be one quoted IMAP string, or Gmail answers
+            # BAD "Could not parse command".
+            status, data = mail.uid("SEARCH", "X-GM-RAW", imap_quote(raw_query))
+            if status != "OK" or not data or not data[0]:
+                return []
+            blob = data[0].decode("utf-8", "replace") if isinstance(data[0], bytes) else str(data[0])
+            return [part for part in blob.split() if part]
+        return self._imap(run)
 
     def fetch(self, uid):
-        mail = self.connect()
-        status, data = mail.uid("FETCH", uid, "(BODY.PEEK[] INTERNALDATE)")
-        if status != "OK" or not data:
-            raise GmailError("gmail fetch failed")
-        raw = b""
-        for item in data:
-            if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], (bytes, bytearray)):
-                raw = bytes(item[1])
-                break
-        if not raw:
-            raise GmailError("gmail fetch failed")
-        msg = email.message_from_bytes(raw)
-        subject = decode_subject(msg.get("Subject"))
-        labels = self._labels_from_fetch(data) or _labels_header(msg)
-        when = 0
-        try:
-            when = int(parsedate_to_datetime(msg.get("Date")).timestamp())
-        except (TypeError, ValueError, OverflowError):
+        def run(mail):
+            status, data = mail.uid("FETCH", uid, "(BODY.PEEK[] INTERNALDATE)")
+            if status != "OK" or not data:
+                raise GmailError("gmail fetch failed")
+            raw = b""
+            for item in data:
+                if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], (bytes, bytearray)):
+                    raw = bytes(item[1])
+                    break
+            if not raw:
+                raise GmailError("gmail fetch failed")
+            msg = email.message_from_bytes(raw)
+            subject = decode_subject(msg.get("Subject"))
+            labels = self._labels_from_fetch(data) or _labels_header(msg)
             when = 0
-        message_id = (msg.get("Message-ID") or uid).strip()
-        return {
-            "uid": uid,
-            "message_id": message_id,
-            "subject": subject,
-            "from": str(msg.get("From") or ""),
-            "labels": labels,
-            "date": when,
-            "body": body_text(raw),
-        }
+            try:
+                when = int(parsedate_to_datetime(msg.get("Date")).timestamp())
+            except (TypeError, ValueError, OverflowError):
+                when = 0
+            message_id = (msg.get("Message-ID") or uid).strip()
+            return {
+                "uid": uid,
+                "message_id": message_id,
+                "subject": subject,
+                "from": str(msg.get("From") or ""),
+                "labels": labels,
+                "date": when,
+                "body": body_text(raw),
+            }
+        return self._imap(run)
 
     def _labels_from_fetch(self, data):
         labels = []
@@ -545,17 +582,18 @@ class GmailClient:
         return names
 
     def store_labels(self, uid, add=(), remove=()):
-        mail = self.connect()
-        if add:
-            atoms = " ".join(_label_atom(name) for name in add)
-            status, _ = mail.uid("STORE", uid, "+X-GM-LABELS", f"({atoms})")
-            if status != "OK":
-                raise GmailError("gmail label update failed")
-        if remove:
-            atoms = " ".join(_label_atom(name) for name in remove)
-            status, _ = mail.uid("STORE", uid, "-X-GM-LABELS", f"({atoms})")
-            if status != "OK":
-                raise GmailError("gmail label update failed")
+        def run(mail):
+            if add:
+                atoms = " ".join(_label_atom(name) for name in add)
+                status, _ = mail.uid("STORE", uid, "+X-GM-LABELS", f"({atoms})")
+                if status != "OK":
+                    raise GmailError("gmail label update failed")
+            if remove:
+                atoms = " ".join(_label_atom(name) for name in remove)
+                status, _ = mail.uid("STORE", uid, "-X-GM-LABELS", f"({atoms})")
+                if status != "OK":
+                    raise GmailError("gmail label update failed")
+        self._imap(run)
 
     def mark_listen_published(self, uid):
         self.store_labels(uid, add=("Listen-published",), remove=("Listen",))
