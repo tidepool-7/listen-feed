@@ -186,8 +186,14 @@ class QueueTests(unittest.TestCase):
         self.assertFalse(toronto.in_evening_window(at(6, 0)))
         self.assertFalse(toronto.in_evening_window(at(14, 0)))
         self.assertTrue(toronto.gate_decision("workflow_dispatch", at(8, 0)))
-        self.assertFalse(toronto.gate_decision("schedule", at(18, 45)))
         self.assertTrue(toronto.gate_decision("schedule", at(3, 58)))
+        # Dec 10 2026: every scheduled run started between 6:35 and 11:50 AM and
+        # was thrown away. A run now works whenever it starts.
+        self.assertTrue(toronto.gate_decision("schedule", at(6, 35)))
+        self.assertTrue(toronto.gate_decision("schedule", at(11, 50)))
+        self.assertTrue(toronto.gate_decision("schedule", at(18, 45)))
+        # An 11:50 AM run still belongs to the night before, so it shares that cap.
+        self.assertEqual(toronto.night_date(datetime(2026, 12, 10, 11, 50)).isoformat(), "2026-12-09")
         # A 3:58 AM run belongs to the night before, so it shares that night's cap.
         self.assertEqual(toronto.night_date(datetime(2026, 12, 8, 3, 58)).isoformat(), "2026-12-07")
         self.assertEqual(toronto.night_date(datetime(2026, 12, 7, 19, 45)).isoformat(), "2026-12-07")
@@ -1587,18 +1593,39 @@ class QueueSafetyTests(unittest.TestCase):
         self.assertIn("Paid piece title", gmail.sent[0])
         self.assertNotIn("Paid piece title", public)
 
-    def test_request_cap_is_three_a_night_and_separate_from_the_rss_cap(self):
-        reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(5)]
+    def test_request_cap_is_eight_a_night_and_separate_from_the_rss_cap(self):
+        reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(10)]
         gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
         fetched = []
         code, public = self._run_requests(gmail, fetched)
         self.assertEqual(code, 0, public)
-        self.assertEqual(gmail.ra_published, ["r0", "r1", "r2"])
-        # The two left over wait for tomorrow. They are not labeled.
-        self.assertNotIn("https://example.com/pick-3", fetched)
-        self.assertNotIn("https://example.com/pick-4", fetched)
-        # The RSS item still published on top of the three picks.
-        self.assertIn("readaloud published 4", public)
+        self.assertEqual(gmail.ra_published, [f"r{n}" for n in range(8)])
+        # The two left over wait for the next night. They are not labeled.
+        self.assertNotIn("https://example.com/pick-8", fetched)
+        self.assertNotIn("https://example.com/pick-9", fetched)
+        # The RSS item still published on top of the eight picks.
+        self.assertIn("readaloud published 9", public)
+
+    def test_same_article_sent_twice_is_read_once_and_both_closed(self):
+        reqs = [
+            self._request("r1", "https://example.com/pick-a", "Pick a"),
+            self._request("r2", "https://example.com/pick-a", "Pick a"),
+        ]
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
+        code, public = self._run_requests(gmail, [])
+        self.assertEqual(code, 0, public)
+        self.assertEqual(sorted(gmail.ra_published), ["r1", "r2"])
+        self.assertIn("readaloud published 2", public)  # one pick plus the RSS item
+        self.assertIn("sent more than once", gmail.sent[0])
+
+    def test_long_request_queue_reads_the_oldest_instead_of_none(self):
+        limit = gmail_client.READALOUD_REQUEST_LIMIT
+        reqs = [self._request(str(n), f"https://example.com/pick-{n}", f"Pick {n}") for n in range(1, limit + 6)]
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
+        code, public = self._run_requests(gmail, [])
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, [str(n) for n in range(1, 9)])
+        self.assertIn(f"read-aloud requests over limit {limit}", public)
 
     def test_request_without_a_safe_link_is_closed_without_fetching(self):
         req = self._request("r1", "", "No link", body="https://app.feedblitz.com/f/f.fbz?EmailRemove=_91\n")
@@ -1633,15 +1660,17 @@ class QueueSafetyTests(unittest.TestCase):
         self.assertEqual(gmail.ra_published, ["r1"])
         self.assertNotIn("https://example.com/pick-old", fetched)
 
-    def test_requests_over_the_limit_are_not_read(self):
-        reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(21)]
-        gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
-        fetched = []
-        code, public = self._run_requests(gmail, fetched)
-        self.assertEqual(code, 0, public)
-        self.assertIn("read-aloud requests over limit 20", public)
-        self.assertEqual(gmail.body_fetches, [])
-        self.assertEqual(gmail.ra_published, [])
+    def test_missed_nights_are_named_and_quiet_counts_send_no_mail(self):
+        self.assertEqual(nightly._missed_nights("2026-12-08", "2026-12-09"), "")
+        self.assertEqual(nightly._missed_nights("2026-12-08", "2026-12-10"), "the night of Dec 9")
+        self.assertEqual(
+            nightly._missed_nights("2026-12-06", "2026-12-10"),
+            "the nights of Dec 7, Dec 8 and Dec 9",
+        )
+        self.assertEqual(nightly._missed_nights(None, "2026-12-10"), "")
+        quiet = {"listen_published": 0, "listen_left": 2, "audio_kept": 27, "audio_deferred": 1}
+        self.assertFalse(nightly._should_mail(quiet))
+        self.assertTrue(nightly._should_mail(dict(quiet, listen_published=1)))
 
     def test_request_dry_run_counts_without_fetching_bodies(self):
         reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(2)]

@@ -8,10 +8,14 @@ window, with room for a late Actions start.
 
 GitHub does not promise when a scheduled run starts. In December 2026 the
 7:45 PM runs started between 11:18 PM and 3:58 AM Toronto time, so a narrow
-7:30 to 8:40 PM window threw every scheduled night away. A scheduled run now
-counts any time from 7:30 PM until 6 AM. All of those runs share one "night"
-(the evening's date), so the 3 a night cap still holds across late and
-duplicate runs.
+7:30 to 8:40 PM window threw every scheduled night away. The window was then
+widened to 7:30 PM until 6 AM, but on Dec 10 all three runs started between
+6:35 AM and 11:50 AM and every one skipped, so nothing was published.
+
+A run now does its work whatever time it starts. All runs between noon and
+the next noon share one "night" (see night_date), so the nightly caps still
+hold across late, early and duplicate runs. in_evening_window is kept for
+reference only.
 """
 import os
 import sys
@@ -51,10 +55,12 @@ def night_date(dt):
 
 
 def gate_decision(event_name, now=None):
-    """True when this run should do work."""
-    if event_name == "workflow_dispatch":
-        return True
-    return in_evening_window(toronto_now(now))
+    """True when this run should do work. Always true: a late run must never be thrown away.
+
+    The per-night caps (shared by every run of one night) keep extra runs from
+    publishing more.
+    """
+    return True
 
 
 def main():
@@ -65,7 +71,7 @@ def main():
     if out:
         with open(out, "a", encoding="utf-8") as fh:
             fh.write(line)
-    sys.stdout.write("window open\n" if run else "skip: outside Toronto evening window\n")
+    sys.stdout.write("run: night of " + night_date(toronto_now()).isoformat() + "\n" if run else "skip\n")
     return 0
 
 

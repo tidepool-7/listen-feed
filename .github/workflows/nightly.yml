@@ -4,13 +4,17 @@ on:
   schedule:
     # 7:45 PM America/Toronto. Cron is UTC and does not follow daylight saving.
     # Daylight time: 23:45 UTC. Standard time: 00:45 UTC. GitHub often starts
-    # scheduled runs hours late (Dec 2026: 11:18 PM to 3:58 AM Toronto), and
-    # sometimes drops one, so there is a backup at 02:15 UTC. The clock gate
-    # accepts 7:30 PM to 6 AM Toronto, and every run that night shares one
-    # 3 episode cap, so extra or late runs never publish more.
+    # scheduled runs many hours late (Dec 2026: 11:18 PM to 11:50 AM Toronto)
+    # and sometimes drops them, so there are backups spread across the day.
+    # Every run does the work whenever it starts. Runs from noon to noon share
+    # one night's caps, so extra or late runs never publish more, and a run
+    # with nothing to do sends no report.
     - cron: "45 23 * * *"
     - cron: "45 0 * * *"
     - cron: "15 2 * * *"
+    - cron: "15 6 * * *"
+    - cron: "15 11 * * *"
+    - cron: "15 16 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

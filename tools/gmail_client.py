@@ -50,8 +50,10 @@ QUERY_LISTEN_TRANSCRIPTS = 'subject:"Listen transcript:"'
 # Read-aloud requests: a self-sent mail with one article link. Found by subject,
 # like a Listen request, so no Gmail label or filter is needed.
 READALOUD_REQUEST_PREFIX = "read-aloud request:"
-READALOUD_REQUEST_LIMIT = 20
-READALOUD_REQUESTS_PER_NIGHT = 3
+# At most this many requests are fetched in one run, oldest first. The rest wait.
+READALOUD_REQUEST_LIMIT = 40
+# He can send six a day, so three a night let the queue grow without end.
+READALOUD_REQUESTS_PER_NIGHT = 8
 
 # Gmail label search uses hyphens for the spaced "Read aloud" label.
 # imaplib does not quote arguments, so search() wraps each query.
