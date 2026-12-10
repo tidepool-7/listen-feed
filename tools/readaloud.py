@@ -17,6 +17,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
+from clean_text import clean_article_text
 from text_rules import prepare_spoken
 
 CONFIG_PATH = os.path.join(
@@ -287,7 +288,7 @@ def intro_line(item):
 
 
 def spoken_script(item):
-    body = prepare_spoken(item.text)
+    body = prepare_spoken(clean_article_text(item.text))
     return intro_line(item) + "\n\n" + body
 
 

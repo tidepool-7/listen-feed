@@ -700,6 +700,60 @@ class NightlyTests(unittest.TestCase):
             prune_audio.MAX_PER_NIGHT = previous
 
 
+class CleanTextTests(unittest.TestCase):
+    BODY = ("She kept cooking meals and serving the church every week. " * 12).strip()
+
+    def page(self):
+        return "\n".join([
+            "Skip to content",
+            "\u2022 Articles \u2022 Topics \u2022 Books \u2022 Music \u2022 About",
+            "All articles",
+            "A Title Worth Reading",
+            "\u2022 Sam Writer\u2028December 8, 2026\u202817 Comments",
+            self.BODY,
+            "IMG_0414.JPG-1-1.jpeg.webp",
+            "1. A numbered point the author makes.",
+            self.BODY,
+            "Share this post: \u2022",
+            "Share0TweetSaveEmailPrintLike this:Loading\u2026",
+            "Prev",
+            "PREVIOUS ARTICLE",
+            "17 Responses",
+            "1 Reader says: Amen, well said.",
+            "Leave a Reply",
+            "This site uses Akismet to reduce spam.",
+            "\u00a9 2026 Example Site. All rights reserved.",
+        ])
+
+    def test_strips_furniture_and_comments(self):
+        from clean_text import clean_article_text
+        cleaned = clean_article_text(self.page())
+        self.assertTrue(cleaned.startswith("A Title Worth Reading\nSam Writer\nDecember 8, 2026"))
+        self.assertIn("1. A numbered point the author makes.", cleaned)
+        self.assertEqual(cleaned.count(self.BODY), 2)
+        for gone in ("Skip to content", "Articles", "Comments", ".webp", "Share", "Amen",
+                     "Responses", "Leave a Reply", "Akismet", "rights reserved", "PREVIOUS"):
+            self.assertNotIn(gone, cleaned)
+
+    def test_leaves_plain_articles_alone(self):
+        from clean_text import clean_article_text
+        text = "Opening line.\n\n" + self.BODY + "\n\nComments on grace are welcome in person."
+        self.assertEqual(clean_article_text(text), text)
+
+    def test_returns_original_when_rules_would_eat_it(self):
+        from clean_text import clean_article_text
+        text = "\n".join(["Share", "Tweet", "Save"] * 60) + "\nShort real line."
+        self.assertEqual(clean_article_text(text), text.strip())
+
+    def test_spoken_script_uses_the_cleaner(self):
+        item = readaloud.Item("gmail-request", "Example", "https://example.com/a", "A Title Worth Reading",
+                              text=self.page())
+        script = readaloud.spoken_script(item)
+        self.assertNotIn("Leave a Reply", script)
+        self.assertNotIn("Skip to content", script)
+        self.assertFalse(text_rules.has_dash(script))
+
+
 class ReadAloudTests(unittest.TestCase):
     RSS = """<?xml version="1.0"?>
 <rss xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
