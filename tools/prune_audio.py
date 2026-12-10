@@ -297,15 +297,21 @@ def prune(repo, gmail=None, now=None, dry_run=False, limit=MAX_PER_NIGHT, secret
             notes.append(f"Removed Listen audio (script is in Gmail): {item['title']}.")
         else:
             notes.append(f"Removed read-aloud audio (article URL is recorded): {item['title']}.")
+    # Kept and deferred audio is the same list every night, so it is one count
+    # line each, not a title per file.
+    kept_counts = {}
     for item in kept:
         if item["reason"] == "gmail not checked":
-            notes.append(f"Kept Listen audio (Gmail could not be checked): {item['title']}.")
+            key = "Kept Listen audio (Gmail could not be checked)"
         elif item["feed"] == "listen":
-            notes.append(f"Kept Listen audio (no transcript email): {item['title']}.")
+            key = "Kept older Listen audio (no transcript email to fall back on)"
         else:
-            notes.append(f"Kept read-aloud audio (no article URL recorded): {item['title']}.")
-    for item in deferred:
-        notes.append(f"Left for a later night (cap {limit}): {item['title']}.")
+            key = "Kept older read-aloud audio (no article link recorded)"
+        kept_counts[key] = kept_counts.get(key, 0) + 1
+    for key, count in kept_counts.items():
+        notes.append(f"{key}: {count}.")
+    if deferred:
+        notes.append(f"Old audio left for a later night (cap {limit} a night): {len(deferred)}.")
     return {
         "deleted": deleted,
         "kept": kept,

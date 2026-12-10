@@ -296,7 +296,7 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
                 options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
                 mail_count=read_mail_count, label_missing=read_label_missing, aborted=read_aborted,
                 request_items=request_items, request_info=request_info,
-                quota=quota, today=today,
+                quota=quota, today=today, started=started,
             )
         except Exception as exc:  # noqa: BLE001
             # Read-aloud must never take the Listen results or the report down with it.
@@ -342,10 +342,17 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
             log(f"feed check after prune failed: {len(problems)}")
             attention.append("The feed check failed after pruning, so this run should not be pushed.")
 
+    gap = _missed_nights(quota.get("last_run_night"), today)
+    if gap:
+        notes.insert(0, f"No run reached {gap}. GitHub started those runs too late or not at all. "
+                        "This run picked up everything that was waiting.")
+    if not dry:
+        quota["last_run_night"] = today
+
     log(public_summary(stats))
     if attention:
         log(f"needs a look: {len(attention)}")
-    if not dry and gmail is not None and (_should_mail(stats) or attention):
+    if not dry and gmail is not None and (_should_mail(stats) or attention or gap):
         try:
             body_notes = (["NEEDS A LOOK:"] + attention + [""] if attention else []) + notes
             try:
@@ -364,8 +371,34 @@ def run(options, gmail=None, client=None, fetch=None, tts=None, probe=None, conc
     return 0
 
 
+# Counts that describe what is still waiting, not what this run did. A run that
+# only has these to say sends no mail, so extra runs in one night stay quiet.
+_QUIET_STATS = ("listen_left", "audio_kept", "audio_deferred")
+
+
 def _should_mail(stats):
-    return any(stats.values())
+    return any(value for key, value in stats.items() if key not in _QUIET_STATS)
+
+
+def _missed_nights(last_night, today):
+    """Plain words for nights with no run between last_night and today, or ""."""
+    from datetime import date, timedelta
+    try:
+        last = date.fromisoformat(str(last_night))
+        now = date.fromisoformat(str(today))
+    except ValueError:
+        return ""
+    missed = []
+    day = last + timedelta(days=1)
+    while day < now and len(missed) < 8:
+        missed.append(day)
+        day += timedelta(days=1)
+    if not missed:
+        return ""
+    words = [d.strftime("%b %-d") for d in missed]
+    if len(words) == 1:
+        return f"the night of {words[0]}"
+    return "the nights of " + ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def _published_titles(repo):
@@ -498,12 +531,17 @@ def _gather_readaloud_mail(gmail, dry):
 def _gather_readaloud_requests(gmail, dry):
     """Self-sent "Read-aloud request:" mail. One article link each, no body text.
 
-    Returns (items, info). Over the sanity limit nothing is read. Bodies are not
-    fetched on a dry run. A mail from anyone but the mailbox owner is ignored.
+    Returns (items, info). Over the limit only the oldest READALOUD_REQUEST_LIMIT
+    are read and the rest wait for a later run, so a long queue never freezes.
+    Bodies are not fetched on a dry run. A mail from anyone but the mailbox owner
+    is ignored.
     """
     uids = list(gmail.search(QUERY_READALOUD_REQUEST))
+    if all(str(uid).isdigit() for uid in uids):
+        uids.sort(key=int)  # IMAP UIDs grow with time: oldest first
     info = {"count": len(uids), "over_limit": len(uids) > READALOUD_REQUEST_LIMIT}
-    if info["over_limit"] or dry:
+    uids = uids[:READALOUD_REQUEST_LIMIT]
+    if dry:
         return [], info
     owner = (getattr(gmail, "address", "") or os.environ.get("GMAIL_ADDRESS", "")).strip().lower()
     items = []
@@ -808,7 +846,7 @@ def _note_readaloud(quota, today, rss=0, requests=0):
 
 def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, dry,
                    mail_count=0, label_missing=False, aborted=False,
-                   request_items=None, request_info=None, quota=None, today=None):
+                   request_items=None, request_info=None, quota=None, today=None, started=None):
     request_items = request_items or []
     request_info = request_info or {"count": 0, "over_limit": False}
     if aborted:
@@ -832,7 +870,10 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
     log(f"{prefix}readaloud requests {request_info['count']}")
     if request_info["over_limit"]:
         log(f"read-aloud requests over limit {READALOUD_REQUEST_LIMIT}")
-        notes.append("Read-aloud requests were over the safety limit and were not read.")
+        notes.append(
+            f"{request_info['count']} read-aloud requests are waiting. The oldest "
+            f"{READALOUD_REQUEST_LIMIT} were looked at; the rest wait for the next run."
+        )
     if dry:
         count = (0 if label_missing else mail_count) + request_info["count"]
         for source in config["sources"]:
@@ -887,9 +928,14 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
 
     # Requests are his picks. They have their own nightly cap, apart from the RSS cap.
     pending = []
+    pending_ids = set()
     for item in request_items:
         if item.no_link:
             notes.append(f"Read-aloud skipped (no link in the request): {item.title}.")
+            _mark_request(gmail, item, "published")
+        elif item.identity in pending_ids:
+            # The same article sent twice in one batch. The first copy carries it.
+            notes.append(f"Read-aloud skipped (sent more than once): {item.title}.")
             _mark_request(gmail, item, "published")
         elif item.identity in seen:
             notes.append(f"Read-aloud skipped (already read): {item.title}.")
@@ -899,6 +945,7 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             if not item.source_name or item.source_name == "Email":
                 item.source_name = _host_name(item.url)
             pending.append(item)
+            pending_ids.add(item.identity)
     try:
         chosen_requests, remember = select_for_night(
             [("", pending if requests_cap else [])], seen, requests_cap, readable,
@@ -917,6 +964,11 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
 
     published_ok = []
     for item in chosen:
+        if started is not None and time.time() - started > NIGHT_BUDGET_SECONDS:
+            # Leave room for the commit. Unread items stay open for the next run.
+            seen.discard(item.identity)
+            notes.append(f"Read-aloud left for the next run (out of time): {item.title}.")
+            continue
         script, details = scrub_text(
             spoken_script(item), names, hold_words, check_initials=item.from_email,
         )

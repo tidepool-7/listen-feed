@@ -12,7 +12,7 @@ A GitHub Actions workflow publishes new audio. It reads Gmail, writes a Listen e
 
 ## What a night does
 
-The workflow runs at about 7:45 PM America/Toronto. Actions cron is UTC and does not follow daylight saving, so the workflow is scheduled at 23:45 UTC and 00:45 UTC, plus a backup at 02:15 UTC. GitHub often starts scheduled runs hours late (in December 2026 they started between 11:18 PM and 3:58 AM), so a clock check accepts any run from 7:30 PM to 6 AM Toronto time. Every run in that span belongs to the same night (the evening's date) and shares one cap. You can also start it by hand with "Run workflow".
+The workflow is meant to run at about 7:45 PM America/Toronto. Actions cron is UTC and does not follow daylight saving, so it is scheduled at 23:45 UTC and 00:45 UTC, with backups at 02:15, 06:15, 11:15 and 16:15 UTC. GitHub often starts scheduled runs many hours late, and sometimes drops them. In December 2026 they started anywhere from 11:18 PM to 11:50 AM. An earlier clock check threw away every run outside 7:30 PM to 6 AM, so on Dec 10 all three runs did nothing. Now every run does the work whenever it starts. All runs from noon to the next noon belong to one night and share that night's caps, so extra runs never publish more. A run that only finds nothing to do sends no report. If a whole night went by with no run, the next report says so. You can also start it by hand with "Run workflow".
 
 One night publishes at most 3 Listen episodes, oldest mail first. A second run the same night does not take another batch, including the extra crons and a manual run. Use the `force` input when you really want more the same day. Each episode is made on its own: if one fails, the others still go out, and the failed mail stays in the queue for the next run. A Perplexity outage or a voice error never parks mail. An episode that comes back unusable (too short, for example) is retried, and is parked for you (label `Listen-held`) only after it fails on two nights. Held mail is not replaced with a later episode in order to fill the cap.
 
@@ -73,6 +73,8 @@ IMAP is used to read mail. The workflow does not delete mail. It may add or remo
 The workflow creates `Listen-published`, `Listen-held`, `Read-aloud-published`, and `Read-aloud-held` if they are missing. It does not create `Listen` or `Read aloud`. If one of those two is missing, that queue is treated as empty. Gmail's search treats a missing label as "every message", so the workflow checks the label list before it searches.
 
 Listen mail is taken only when it arrived at 2026-12-05 20:00 UTC or later, unless you run with force. Anything whose title is already in the Listen feed is skipped either way, so episodes already published are not made again. Read-aloud mail is also refused, and nothing from that side is published, if more than 50 messages match.
+
+`Read-aloud request:` mail has its own cap of 8 a night, apart from the 2 a night from the sources below. One run looks at the oldest 40 requests at most; any beyond that simply wait for the next run, so a long queue never freezes. A request with no usable link, or one that repeats an article already read or already in the same batch, is closed and named in the report.
 
 ### Listen mail
 
