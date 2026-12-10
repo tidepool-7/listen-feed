@@ -2007,6 +2007,8 @@ class TranscriptTests(unittest.TestCase):
 
         owner = gmail_client.TRANSCRIPT_RECIPIENT
         client = gmail_client.GmailClient(owner, "app-password")
+        # The quiet filing path is off here, so this checks the mail fallback.
+        client._file_quietly = lambda *_a, **_k: False
         script = "For your run. About 30 minutes.\n\n" + ("A full sentence. " * 40)
         from unittest.mock import patch
         with patch("smtplib.SMTP", FakeSMTP):
@@ -2023,6 +2025,62 @@ class TranscriptTests(unittest.TestCase):
         self.assertIn("To: " + owner, raw)
         self.assertIn("For your run.", raw)
         self.assertNotIn("someone@example.com", raw)
+
+
+class QuietMailTests(unittest.TestCase):
+    """Dec 10 2026: transcripts and plain reports must not ping his phone."""
+
+    class Mail:
+        def __init__(self, ok=True):
+            self.ok = ok
+            self.appended = []
+            self.created = []
+
+        def list(self):
+            return "OK", [b'(\\HasNoChildren \\All) "/" "[Gmail]/All Mail"']
+
+        def create(self, name):
+            self.created.append(name)
+            return "NO", [b"exists"]
+
+        def append(self, mailbox, flags, when, raw):
+            self.appended.append((mailbox, flags, raw))
+            return ("OK" if self.ok else "NO"), [b""]
+
+    def _client(self, mail):
+        client = gmail_client.GmailClient(gmail_client.TRANSCRIPT_RECIPIENT, "pw")
+        client._pause = lambda _attempt: None
+        client.connect = lambda: mail
+        sent = []
+        client._deliver = lambda message, failure: sent.append(message["Subject"])
+        return client, sent
+
+    def test_transcript_is_filed_read_in_all_mail_not_sent(self):
+        mail = self.Mail()
+        client, sent = self._client(mail)
+        client.send_transcript("A habit", "For your run. " * 30)
+        self.assertEqual(sent, [])
+        mailbox, flags, raw = mail.appended[0]
+        self.assertIn("All Mail", mailbox)
+        self.assertEqual(flags, "(\\Seen)")
+        self.assertIn(b"Subject: Listen transcript: A habit", raw)
+        self.assertIn(b"Date:", raw)
+
+    def test_plain_report_is_filed_quietly_and_needs_a_look_is_sent(self):
+        mail = self.Mail()
+        client, sent = self._client(mail)
+        client.send_summary("all fine")
+        self.assertEqual(sent, [])
+        self.assertEqual(mail.appended[0][0], '"Podcast reports"')
+        client.send_summary("broken", attention=True)
+        self.assertEqual(sent, [gmail_client.SUMMARY_SUBJECT_ATTENTION])
+        self.assertEqual(len(mail.appended), 1)
+
+    def test_filing_failure_falls_back_to_sending(self):
+        client, sent = self._client(self.Mail(ok=False))
+        client.send_transcript("A habit", "For your run. " * 30)
+        client.send_summary("all fine")
+        self.assertEqual(sent, ["Listen transcript: A habit", gmail_client.SUMMARY_SUBJECT])
 
 
 class PruneTests(unittest.TestCase):

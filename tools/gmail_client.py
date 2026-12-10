@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone
 from email.header import decode_header, make_header
 from email.message import EmailMessage
-from email.utils import parsedate_to_datetime
+from email.utils import formatdate, make_msgid, parsedate_to_datetime
 
 IMAP_HOST = "imap.gmail.com"
 SMTP_HOST = "smtp.gmail.com"
@@ -37,6 +37,9 @@ READALOUD_MAIL_LIMIT = 50
 # initials in it, and spent one of the 3 nightly slots on it.
 SUMMARY_SUBJECT = "Podcast nightly report"
 SUMMARY_SUBJECT_ATTENTION = "Podcast nightly report: needs a look"
+# Quiet reports are filed under this label, already read and out of the inbox,
+# so they do not ping his phone. A "needs a look" report is still sent normally.
+QUIET_REPORT_LABEL = "Podcast reports"
 # Reports sent by this workflow, old and new. Never queued as an episode.
 SUMMARY_SUBJECTS = ("listen nightly", "podcast nightly report")
 # The spoken script, mailed to the mailbox owner before an episode is published.
@@ -630,8 +633,41 @@ class GmailClient:
                     time.sleep(10 * (attempt + 1))
         raise GmailError(failure)
 
+    def _file_quietly(self, message, mailbox=None):
+        """Put a message into this mailbox without sending it.
+
+        IMAP APPEND, marked read and kept out of the inbox, so the phone gets no
+        notification. Returns True when Gmail took it. On any failure it returns
+        False and the caller sends the message the old way, so nothing is lost.
+        """
+        if not self.address or "@" not in self.address:
+            return False
+        if "Date" not in message:
+            message["Date"] = formatdate(localtime=False)
+        if "Message-ID" not in message:
+            message["Message-ID"] = make_msgid(domain="listen-feed.local")
+        raw = message.as_bytes()
+
+        def run(mail):
+            if mailbox:
+                mail.create(_mailbox_arg(mailbox))  # "already exists" is fine
+                target = _mailbox_arg(mailbox)
+            else:
+                target = _mailbox_arg(self._all_mail_name(mail))
+            status, _ = mail.append(target, "(\\Seen)", imaplib.Time2Internaldate(time.time()), raw)
+            return status == "OK"
+
+        try:
+            return bool(self._imap(run))
+        except GmailError:
+            return False
+
     def send_summary(self, body, attention=False):
-        """Send only to the same account. Never anywhere else."""
+        """Send only to the same account. Never anywhere else.
+
+        A plain report is filed quietly under QUIET_REPORT_LABEL. A report that
+        needs a look is sent as mail, so it still reaches his phone.
+        """
         if not self.address or "@" not in self.address:
             raise GmailError("summary skipped: address missing")
         message = EmailMessage()
@@ -639,6 +675,8 @@ class GmailClient:
         message["From"] = self.address
         message["To"] = self.address
         message.set_content(body)
+        if not attention and self._file_quietly(message, QUIET_REPORT_LABEL):
+            return
         self._deliver(message, "summary email failed")
 
     def send_transcript(self, title, body):
@@ -652,6 +690,10 @@ class GmailClient:
         message["From"] = self.address
         message["To"] = TRANSCRIPT_RECIPIENT
         message.set_content(body)
+        # Filed in All Mail, already read: kept for the record and for pruning
+        # (found by subject), with no phone notification.
+        if self._file_quietly(message):
+            return
         self._deliver(message, "transcript email failed")
 
     def queue(self):

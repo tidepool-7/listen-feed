@@ -8,7 +8,7 @@ https://tidepool-7.github.io/listen-feed/feed.xml
 
 That URL does not change. An episode stays on it until it is more than 14 days old and a copy of the script is in Gmail.
 
-A GitHub Actions workflow publishes new audio. It reads Gmail, writes a Listen episode with the Perplexity Sonar API when you ask for one, speaks finished episodes and read-aloud pieces with Kokoro, scrubs private names, and pushes audio and the feed. Transcripts are never committed. Before a Listen episode counts as published, the full script is emailed only to `GMAIL_ADDRESS`, with the subject `Listen transcript: <title>`.
+A GitHub Actions workflow publishes new audio. It reads Gmail, writes a Listen episode with the Perplexity Sonar API when you ask for one, speaks finished episodes and read-aloud pieces with Kokoro, scrubs private names, and pushes audio and the feed. Transcripts are never committed. Before a Listen episode counts as published, the full script is emailed only to `GMAIL_ADDRESS`, with the subject `Listen transcript: <title>`. It is filed straight into All Mail, already read, so the phone gets no notification. The nightly report is filed the same way under the `Podcast reports` label. A report that needs a look is sent as a normal email so it still reaches the phone. If filing fails, the old way (sending the email) is used, so nothing is lost.
 
 ## What a night does
 
