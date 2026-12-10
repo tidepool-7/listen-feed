@@ -1,10 +1,11 @@
 {
- "toronto_date": "2026-12-08",
- "slots_used": 1,
+ "toronto_date": "2026-12-10",
+ "slots_used": 2,
  "fail_counts": {},
- "readaloud_night": "2026-12-08",
+ "readaloud_night": "2026-12-10",
  "readaloud_rss_used": 2,
- "readaloud_requests_used": 2,
- "prune_night": "2026-12-08",
- "audio_pruned_count": 10
+ "readaloud_requests_used": 7,
+ "prune_night": "2026-12-10",
+ "audio_pruned_count": 1,
+ "last_run_night": "2026-12-10"
 }
