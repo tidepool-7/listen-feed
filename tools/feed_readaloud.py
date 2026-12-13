@@ -93,8 +93,8 @@ def build(repo_root, secret, base_url, probe=None):
         "<itunes:explicit>false</itunes:explicit>",
         "<itunes:block>Yes</itunes:block>",
         "<googleplay:block>yes</googleplay:block>",
-        f'<itunes:image href="{escape(base)}cover.jpg"/>',
-        f"<image><url>{escape(base)}cover.jpg</url><title>Andrew's Read-Aloud</title>"
+        f'<itunes:image href="{escape(base)}cover-readaloud.jpg"/>',
+        f"<image><url>{escape(base)}cover-readaloud.jpg</url><title>Andrew's Read-Aloud</title>"
         f"<link>{escape(show)}</link></image>",
         '<itunes:category text="Society &amp; Culture"/>',
     ]
