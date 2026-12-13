@@ -13,6 +13,24 @@
 <image><url>https://tidepool-7.github.io/listen-feed/cover-readaloud.jpg</url><title>Andrew's Read-Aloud</title><link>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/</link></image>
 <itunes:category text="Society &amp; Culture"/>
 <item>
+<title>David Helsdon obituary</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/david-helsdon-obituary.mp3" length="440684" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-david-helsdon-obituary</guid>
+<pubDate>Sun, 13 Dec 2026 21:36:13 -0000</pubDate>
+<itunes:duration>54</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
+<title>Works &amp; Wonders (December 13)</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/works-wonders-december-13.mp3" length="2650988" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-works-wonders-december-13</guid>
+<pubDate>Sun, 13 Dec 2026 21:35:49 -0000</pubDate>
+<itunes:duration>331</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
 <title>Carrolle Mildred Golow</title>
 <description>A read-aloud episode.</description>
 <enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/carrolle-mildred-golow.mp3" length="4132076" type="audio/mpeg"/>
