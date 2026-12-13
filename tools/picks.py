@@ -200,7 +200,7 @@ def shorten(text, words=BLURB_WORDS):
     parts = text.split()
     if len(parts) <= words:
         return " ".join(parts)
-    return " ".join(parts[:words]).rstrip(",;:") + "..."
+    return " ".join(parts[:words]).rstrip(",;:.!?") + "..."
 
 
 def parse_picks(post_html, sections=SECTIONS, limit=MAX_PICKS):

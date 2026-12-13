@@ -118,6 +118,13 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(picks.reply_numbers("99 and 0 and 2"), [2])
 
 
+class ShortenTests(unittest.TestCase):
+    def test_no_double_dots(self):
+        text = " ".join(["word"] * 13) + " find. More words follow here."
+        self.assertTrue(picks.shorten(text).endswith("find..."))
+        self.assertFalse(picks.shorten(text).endswith("...."))
+
+
 class JobTests(unittest.TestCase):
     def test_post_files_once_quietly(self):
         gmail = FakeGmail()
