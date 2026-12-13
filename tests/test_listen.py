@@ -1593,6 +1593,66 @@ class QueueSafetyTests(unittest.TestCase):
         self.assertIn("Paid piece title", gmail.sent[0])
         self.assertNotIn("Paid piece title", public)
 
+
+    PASTED = ("A calm and useful paragraph about patience and steady work. " * 12).strip()
+
+    def test_request_with_pasted_article_is_read_aloud(self):
+        spoken = []
+
+        def capture(src, dst):
+            spoken.append(open(src, encoding="utf-8").read())
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as fh:
+                fh.write(b"audio")
+
+        self._tts_quiet = capture
+        body = self.PASTED + "\n\nSent from my iPhone\n"
+        req = self._request("r1", "", "Pasted piece", body=body)
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        fetched = []
+        code, public = self._run_requests(gmail, fetched)
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, ["r1"])
+        self.assertEqual(gmail.ra_held, [])
+        joined = "\n".join(spoken)
+        self.assertIn("From your pasted text", joined)
+        self.assertIn("steady work", joined)
+        self.assertNotIn("iPhone", joined)
+        self.assertNotIn("no link", gmail.sent[0] if gmail.sent else "")
+
+    def test_pasted_article_text_is_never_stored_as_a_source(self):
+        req = self._request("r1", "", "Pasted piece", body=self.PASTED)
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        code, public = self._run_requests(gmail, [])
+        self.assertEqual(code, 0, public)
+        for root, _dirs, files in os.walk(nightly.ROOT):
+            for name in files:
+                if name == "sources.json":
+                    data = open(os.path.join(root, name), encoding="utf-8").read()
+                    self.assertNotIn("steady work", data)
+
+    def test_short_note_without_a_link_is_still_closed_unread(self):
+        req = self._request("r1", "", "Just a note", body="Remind me to read this later.\n")
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        code, public = self._run_requests(gmail, [])
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, ["r1"])
+        self.assertIn("no link and no article text in the request", gmail.sent[0])
+
+    def test_pasted_article_with_initials_is_held_like_his_own_mail(self):
+        body = self.PASTED + " TN said this helped most."
+        req = self._request("r1", "", "Pasted piece", body=body)
+        gmail = MatrixGmail([], [], labels=["Listen"], requests=[req])
+        code, public = self._run_requests(gmail, [])
+        self.assertEqual(code, 0, public)
+        self.assertEqual(gmail.ra_published, [])
+
+    def test_request_text_needs_enough_words_and_drops_signatures(self):
+        pick = gmail_client.readaloud_request_text
+        self.assertEqual(pick("short note"), "")
+        text = pick(self.PASTED + "\n-- \nAndrew\n555 0100")
+        self.assertTrue(text.endswith("steady work."))
+        self.assertNotIn("555", text)
     def test_request_cap_is_eight_a_night_and_separate_from_the_rss_cap(self):
         reqs = [self._request(f"r{n}", f"https://example.com/pick-{n}", f"Pick {n}") for n in range(10)]
         gmail = MatrixGmail([], [], labels=["Listen"], requests=reqs)
@@ -1635,7 +1695,7 @@ class QueueSafetyTests(unittest.TestCase):
         self.assertEqual(code, 0, public)
         self.assertEqual(gmail.ra_published, ["r1"])
         self.assertFalse([url for url in fetched if "feedblitz" in url])
-        self.assertIn("no link in the request", gmail.sent[0])
+        self.assertIn("no link and no article text in the request", gmail.sent[0])
 
     def test_request_from_someone_else_is_ignored(self):
         req = self._request("r1", "https://example.com/pick-x", "Pick x", sender="Stranger <x@evil.example>")

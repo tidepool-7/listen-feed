@@ -74,7 +74,7 @@ The workflow creates `Listen-published`, `Listen-held`, `Read-aloud-published`, 
 
 Listen mail is taken only when it arrived at 2026-12-05 20:00 UTC or later, unless you run with force. Anything whose title is already in the Listen feed is skipped either way, so episodes already published are not made again. Read-aloud mail is also refused, and nothing from that side is published, if more than 50 messages match.
 
-`Read-aloud request:` mail has its own cap of 8 a night, apart from the 2 a night from the sources below. One run looks at the oldest 40 requests at most; any beyond that simply wait for the next run, so a long queue never freezes. A request with no usable link, or one that repeats an article already read or already in the same batch, is closed and named in the report.
+`Read-aloud request:` mail has its own cap of 8 a night, apart from the 2 a night from the sources below. One run looks at the oldest 40 requests at most; any beyond that simply wait for the next run, so a long queue never freezes. A request with no usable link is read from its body instead, when the body holds the article itself (paste the text under the subject line; at least 400 characters). The pasted text goes through the same name scrub and initials check as your own mail, and it is never stored in the repo. A short note with no link, or a request that repeats an article already read or already in the same batch, is closed and named in the report.
 
 ### Listen mail
 

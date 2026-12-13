@@ -42,6 +42,7 @@ from gmail_client import (
     parse_request,
     private_summary,
     public_summary,
+    readaloud_request_text,
     readaloud_request_title,
     readaloud_request_url,
     script_title,
@@ -529,7 +530,7 @@ def _gather_readaloud_mail(gmail, dry):
 
 
 def _gather_readaloud_requests(gmail, dry):
-    """Self-sent "Read-aloud request:" mail. One article link each, no body text.
+    """Self-sent "Read-aloud request:" mail. One article link each, or the article pasted in.
 
     Returns (items, info). Over the limit only the oldest READALOUD_REQUEST_LIMIT
     are read and the rest wait for a later run, so a long queue never freezes.
@@ -554,10 +555,12 @@ def _gather_readaloud_requests(gmail, dry):
             continue
         url = readaloud_request_url(row.get("body"))
         title = readaloud_request_title(row.get("subject"))
-        item = Item("gmail-request", "", canonical_url(url), title, from_email=False)
+        pasted = "" if url else readaloud_request_text(row.get("body"))
+        item = Item("gmail-request", "", canonical_url(url), title, text=pasted, from_email=False)
         item.gmail_uid = uid
         item.is_request = True
-        item.no_link = not url
+        item.pasted = bool(pasted)
+        item.no_link = not url and not pasted
         items.append(item)
     return items, info
 
@@ -931,7 +934,7 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
     pending_ids = set()
     for item in request_items:
         if item.no_link:
-            notes.append(f"Read-aloud skipped (no link in the request): {item.title}.")
+            notes.append(f"Read-aloud skipped (no link and no article text in the request): {item.title}.")
             _mark_request(gmail, item, "published")
         elif item.identity in pending_ids:
             # The same article sent twice in one batch. The first copy carries it.
@@ -941,9 +944,12 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             notes.append(f"Read-aloud skipped (already read): {item.title}.")
             _mark_request(gmail, item, "published")
         else:
-            item.source_name = _source_name(item.url, config) or ""
-            if not item.source_name or item.source_name == "Email":
-                item.source_name = _host_name(item.url)
+            if getattr(item, "pasted", False):
+                item.source_name = "your pasted text"
+            else:
+                item.source_name = _source_name(item.url, config) or ""
+                if not item.source_name or item.source_name == "Email":
+                    item.source_name = _host_name(item.url)
             pending.append(item)
             pending_ids.add(item.identity)
     try:
@@ -970,7 +976,8 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             notes.append(f"Read-aloud left for the next run (out of time): {item.title}.")
             continue
         script, details = scrub_text(
-            spoken_script(item), names, hold_words, check_initials=item.from_email,
+            spoken_script(item), names, hold_words,
+            check_initials=item.from_email or getattr(item, "pasted", False),
         )
         if details:
             stats["readaloud_held"] += 1
