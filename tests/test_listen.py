@@ -1781,6 +1781,22 @@ class BulletproofTests(NightlyTests):
         self.assertIn("reports-ignored 1", public)
         self.assertTrue(gmail_client.is_summary_subject("Podcast nightly report: needs a look"))
 
+    def test_portfolio_check_mail_is_never_published(self):
+        # Dec 13 2026: the Portfolio check routine labels its mail Listen.
+        mail = {
+            "uid": "7", "message_id": "m7", "kind": "script", "date": 7,
+            "subject": "Listen: Portfolio check, December 13",
+            "body": "Portfolio check\n\n" + ("Your holdings moved this week. " * 30),
+        }
+        gmail = FakeGmail([mail])
+        code, public = self._run(gmail, FakeClient(), force=False)
+        self.assertEqual(gmail.published, [])
+        self.assertEqual(gmail.held, [])
+        self.assertNotIn("7", gmail.body_fetches)
+        self.assertIn("private-ignored 1", public)
+        self.assertTrue(gmail_client.is_private_subject("Fwd: My net worth update"))
+        self.assertFalse(gmail_client.is_private_subject("Listen: How habits form"))
+
     def test_health_check_flags_a_request_waiting_two_nights(self):
         class DownClient(FakeClient):
             def complete(self, *a, **kw):

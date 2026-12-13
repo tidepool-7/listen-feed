@@ -36,6 +36,7 @@ from gmail_client import (
     has_label,
     is_readaloud_request,
     is_summary_subject,
+    is_private_subject,
     is_transcript_subject,
     keep_listen,
     norm_title,
@@ -454,7 +455,7 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats, queue_ro
             kind_of[uid] = "script"
     headers = gmail.fetch_headers(order) if order else {}
     kept = []
-    before = on_feed = reports = transcripts = 0
+    before = on_feed = reports = transcripts = private = 0
     for uid in order:
         meta = headers.get(str(uid)) or headers.get(uid) or {}
         when = meta.get("date")
@@ -462,6 +463,10 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats, queue_ro
         if is_summary_subject(subject):
             # This workflow's own report, labeled Listen by a Gmail filter. Not an episode.
             reports += 1
+            continue
+        if is_private_subject(subject):
+            # Personal mail that only uses the Listen label for Speak Screen. Never public.
+            private += 1
             continue
         if is_transcript_subject(subject):
             # The script we mailed back. Not a new episode, even if a filter labels it Listen.
@@ -491,7 +496,8 @@ def _gather_listen(gmail, force, feed_titles, dry, today, quota, stats, queue_ro
         f"{prefix}listen queue {len(kept)} would take {take} "
         f"request {len(request_uids)} ready {len(ready_uids)}{missing} "
         f"before-cutoff {before} already-on-feed {on_feed} "
-        f"reports-ignored {reports} transcripts-ignored {transcripts}"
+        f"reports-ignored {reports} transcripts-ignored {transcripts} "
+        f"private-ignored {private}"
     )
     if queue_rows is not None:
         queue_rows.extend(kept)

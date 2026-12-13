@@ -118,6 +118,18 @@ def is_summary_subject(subject):
     return any(text.startswith(prefix) for prefix in SUMMARY_SUBJECTS)
 
 
+# Dec 13 2026: the on-demand "Portfolio check" routine mails "Listen: Portfolio
+# check, <date>" and labels it Listen, for Speak Screen. Without this guard the
+# feed would publish his holdings on the public podcast. Subjects with these
+# words are never treated as episodes, whatever label they carry.
+PRIVATE_SUBJECT_WORDS = ("portfolio", "net worth", "holdings", "investments")
+
+
+def is_private_subject(subject):
+    text = re.sub(r"\s+", " ", (subject or "").strip().lower())
+    return any(re.search(r"\b" + re.escape(word) + r"\b", text) for word in PRIVATE_SUBJECT_WORDS)
+
+
 def transcript_subject(title):
     """One line, so a title cannot add a second header."""
     clean = " ".join((title or "").split())
