@@ -114,22 +114,26 @@ def _toronto_zone():
 
 
 class _SectionLinks(HTMLParser):
-    """Collect one entry per paragraph that opens with a link, inside the
-    wanted h2 sections only."""
+    """Collect picks inside the wanted h2 sections only.
+
+    Weekday posts open each paragraph with the article's bold link, then a
+    short note. Weekend posts put one or more bold links in the middle of a
+    longer paragraph. A paragraph that opens with a link gives one pick. Any
+    other paragraph gives one pick per bold link, with the paragraph's opening
+    words as the note.
+    """
 
     def __init__(self, sections):
         super().__init__(convert_charrefs=True)
         self.sections = sections
-        self.heading = None  # text of the h2 being read, or None
         self.in_h2 = False
         self.h2_text = []
         self.active = False
         self.in_p = False
         self.p_text = []
-        self.p_first_link = None  # [href, text]
-        self.in_link = False
-        self.link_depth_text = []
-        self.seen_text_before_link = False
+        self.links = []  # [href, text, bold, opens_paragraph]
+        self.link = None
+        self.bold_depth = 0
         self.entries = []
 
     def handle_starttag(self, tag, attrs):
@@ -140,43 +144,56 @@ class _SectionLinks(HTMLParser):
         elif tag == "p" and self.active:
             self.in_p = True
             self.p_text = []
-            self.p_first_link = None
-            self.seen_text_before_link = False
-        elif tag == "a" and self.in_p:
-            if self.p_first_link is None and not self.seen_text_before_link:
-                self.p_first_link = [attrs.get("href") or "", ""]
-                self.in_link = True
-                self.link_depth_text = []
+            self.links = []
+            self.link = None
+            self.bold_depth = 0
+        elif tag in ("strong", "b") and self.in_p:
+            self.bold_depth += 1
+            if self.link is not None:
+                self.link[2] = True
+        elif tag == "a" and self.in_p and self.link is None:
+            opens = not "".join(self.p_text).strip()
+            self.link = [attrs.get("href") or "", "", self.bold_depth > 0, opens]
+            self.links.append(self.link)
 
     def handle_endtag(self, tag):
         if tag == "h2" and self.in_h2:
             self.in_h2 = False
             text = " ".join("".join(self.h2_text).split()).lower()
             self.active = any(name in text for name in self.sections)
-        elif tag == "a" and self.in_link:
-            self.in_link = False
-            self.p_first_link[1] = " ".join("".join(self.link_depth_text).split())
+        elif tag in ("strong", "b") and self.in_p:
+            self.bold_depth = max(0, self.bold_depth - 1)
+        elif tag == "a" and self.link is not None:
+            self.link[1] = " ".join(self.link[1].split())
+            self.link = None
         elif tag == "p" and self.in_p:
             self.in_p = False
-            if self.p_first_link and self.p_first_link[0] and self.p_first_link[1]:
-                text = " ".join("".join(self.p_text).split())
-                title = self.p_first_link[1]
-                blurb = text[len(title):] if text.startswith(title) else text
-                self.entries.append({
-                    "url": self.p_first_link[0].strip(),
-                    "title": title.strip(" .:"),
-                    "blurb": blurb.strip(" .,;:-|—–"),
-                })
+            self._finish_paragraph()
+
+    def _finish_paragraph(self):
+        text = " ".join("".join(self.p_text).split())
+        links = [l for l in self.links if l[0] and l[1]]
+        if not links:
+            return
+        first = links[0]
+        if first[3]:
+            title = first[1]
+            blurb = text[len(title):] if text.startswith(title) else text
+            self.entries.append({"url": first[0].strip(), "title": title.strip(" .:"),
+                                 "blurb": blurb.strip(" .,;:-|\u2014\u2013")})
+            return
+        for href, title, bold, _ in links:
+            if bold:
+                self.entries.append({"url": href.strip(), "title": title.strip(" .:"),
+                                     "blurb": text.strip(" .,;:-|\u2014\u2013")})
 
     def handle_data(self, data):
         if self.in_h2:
             self.h2_text.append(data)
         if self.in_p:
             self.p_text.append(data)
-            if self.in_link:
-                self.link_depth_text.append(data)
-            elif self.p_first_link is None and data.strip():
-                self.seen_text_before_link = True
+            if self.link is not None:
+                self.link[1] += data
 
 
 def shorten(text, words=BLURB_WORDS):

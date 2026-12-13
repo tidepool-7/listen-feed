@@ -24,6 +24,8 @@ POST = """
 <p>This week the blog is sponsored by <strong><a href="https://sponsor.example.com/">Sponsor Co</a></strong>.</p>
 <hr />
 <p><a href="https://blog.example.net/fathers"><strong>Fathers at the Table</strong></a>: short and helpful.</p>
+<hr />
+<p>Writing for <a href="https://news.example.com/review"><strong>News Site</strong></a>, a critic reviews the film. Another view is <a href="https://plain.example.com/x">here</a>.</p>
 <p><strong><a href="https://www.example.org/on-patience/">On Patience in Hard Seasons</a></strong> Duplicate.</p>
 <h2>What I&#8217;m Enjoying</h2>
 <p><strong><a href="https://music.example.com/album">An Album</a></strong> Lovely.</p>
@@ -88,7 +90,8 @@ class ParseTests(unittest.TestCase):
     def test_only_recommended_reading_and_no_challies_or_sponsor(self):
         got = picks.parse_picks(POST)
         self.assertEqual([p["title"] for p in got], [
-            "On Patience in Hard Seasons", "What Screens Did to Us", "Fathers at the Table", "An Album"])
+            "On Patience in Hard Seasons", "What Screens Did to Us", "Fathers at the Table", "News Site", "An Album"])
+        self.assertTrue(got[3]["blurb"].startswith("Writing for News Site, a critic"))
         self.assertEqual(got[0]["site"], "example.org")
         self.assertFalse(got[0]["paywall"])
         self.assertTrue(got[1]["paywall"])
@@ -120,7 +123,7 @@ class JobTests(unittest.TestCase):
         gmail = FakeGmail()
         fetch = lambda url: (200, FEED)
         line = picks.run_post(gmail, fetch, date(2026, 12, 14))
-        self.assertEqual(line, "picks: filed 4 picks")
+        self.assertEqual(line, "picks: filed 5 picks")
         self.assertEqual(gmail.filed[0]["Subject"], "Read-aloud picks: Dec 14")
         self.assertEqual(gmail.filed[0].mailbox, "Challies picks")
         self.assertEqual(gmail.filed[0]["To"], "owner@example.com")
@@ -145,6 +148,7 @@ class JobTests(unittest.TestCase):
         subjects = [m["Subject"] for m in gmail.filed]
         self.assertEqual(subjects, ["Read-aloud request: On Patience in Hard Seasons",
                                     "Read-aloud request: Fathers at the Table"])
+        self.assertNotIn("plain.example.com", body)
         self.assertEqual(gmail.filed[0].get_content().strip(), "https://www.example.org/on-patience/")
         self.assertIsNone(gmail.filed[0].mailbox)
         self.assertEqual(picks.run_replies(gmail), "picks: 0 replies, 0 requests filed")
