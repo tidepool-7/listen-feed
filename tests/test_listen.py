@@ -893,6 +893,8 @@ class ReadAloudTests(unittest.TestCase):
             self.assertIn("noindex", index)
             self.assertNotIn("private-looking", feed)
             self.assertIn("Andrew's Read-Aloud", feed)
+            self.assertIn("listen-feed/cover-readaloud.jpg", feed)
+            self.assertNotIn("listen-feed/cover.jpg", feed)
             self.assertIn(secret + "/episodes/ada-example.mp3", feed)
             self.assertNotIn(article[:40], feed)
 
