@@ -6,6 +6,6 @@
  "readaloud_rss_used": 2,
  "readaloud_requests_used": 0,
  "prune_night": "2026-12-12",
- "audio_pruned_count": 0,
+ "audio_pruned_count": 1,
  "last_run_night": "2026-12-12"
 }
