@@ -1,0 +1,51 @@
+name: Challies picks
+
+# Off until the repository variable PICKS_ENABLED is set to true
+# (Settings > Secrets and variables > Actions > Variables). While it is off,
+# every run is skipped and nothing reads or writes mail.
+#
+# Each run does two small jobs, both free and with no AI:
+#   replies  turns his replies to a picks mail into read-aloud requests
+#   post     files today's picks mail (once a day, Mon to Sat)
+# Both are safe to repeat, so a late or doubled run does no harm.
+
+on:
+  schedule:
+    # Every two hours. Toronto is UTC-5 in winter, UTC-4 in summer.
+    - cron: "15 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Count only. Do not file or label any mail."
+        type: boolean
+        default: false
+
+concurrency:
+  group: challies-picks
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  picks:
+    if: vars.PICKS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PICKS_ENABLED: ${{ vars.PICKS_ENABLED }}
+      GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Replies to read-aloud requests
+        run: python3 tools/picks.py replies $DRY
+
+      - name: Today's picks
+        run: python3 tools/picks.py post $DRY

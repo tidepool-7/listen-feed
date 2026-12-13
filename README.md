@@ -116,6 +116,17 @@ Paid and paywalled pages are skipped. The workflow does not sign in, does not us
 
 Each item is the article text, spoken directly, with one intro line: title, source, and author. A light cleanup turns dashes, percent signs, and dollar signs into words so the voice does not say "dash". The words stay the author's. The same name scrub runs before audio is built.
 
+### Challies picks (off until you turn it on)
+
+`tools/picks.py` and `.github/workflows/picks.yml` turn Challies "A La Carte" into a short list you answer by reply. No AI runs, so it costs nothing.
+
+1. Each morning, Monday to Saturday, it reads the Recommended Reading links from that day's A La Carte post in the Challies feed. It skips Challies' own posts and sponsor lines, and marks big news sites as "maybe paywalled".
+2. It files one mail, "Read-aloud picks: Dec 14", under the label `Challies picks`. The mail is filed read and kept out of the inbox, so your phone does not ping.
+3. Reply to that mail with the numbers you want, like `1 3`.
+4. Within two hours, each number becomes an ordinary "Read-aloud request:" mail with just the link. The nightly run reads those like any other request. Your reply is labelled `Read-aloud-published`, so it is used once. At most 6 numbers count per reply.
+
+To turn it on, add a repository variable named `PICKS_ENABLED` with the value `true` (Settings, Secrets and variables, Actions, Variables). To turn it off, delete the variable or set it to anything else. While it is off, every scheduled run is skipped. Only replies from your own address count.
+
 ### Add the second feed in Apple Podcasts
 
 1. Choose the path secret and save it as `READALOUD_PATH_SECRET`.
