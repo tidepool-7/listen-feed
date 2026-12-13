@@ -374,8 +374,9 @@ def readaloud_request_title(subject):
 def readaloud_request_url(body):
     """The article link: the first line that is only a public http(s) URL.
 
-    No body text is ever read aloud from a request. Unsafe links, local hosts
-    and bare IP addresses are ignored.
+    Body text is read only when no usable link is found (see
+    readaloud_request_text). Unsafe links, local hosts and bare IP addresses
+    are ignored.
     """
     for line in (body or "").splitlines():
         stripped = line.strip().strip("<>").strip()
@@ -389,6 +390,27 @@ def readaloud_request_url(body):
             continue
         return stripped
     return ""
+
+
+# A request with no link can carry the article itself, pasted into the body.
+# Below this many characters it is a note, not an article, and is closed unread.
+READALOUD_PASTED_MIN_CHARS = 400
+
+
+def readaloud_request_text(body):
+    """The pasted article in a request with no usable link, or "".
+
+    Drops a forward header, a "-- " signature and a phone sign-off, then needs
+    at least READALOUD_PASTED_MIN_CHARS of text so a short note is never read.
+    """
+    text = (body or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    text = re.sub(r"(?is)^-+ ?forwarded message ?-+.*?\n\n", "", text, count=1)
+    text = re.split(r"(?m)^-- ?$", text, maxsplit=1)[0]
+    text = re.sub(r"(?im)^sent from my (iphone|ipad|phone|mac|android).*$", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if len(text) < READALOUD_PASTED_MIN_CHARS:
+        return ""
+    return text
 
 
 def _label_atom(name):
