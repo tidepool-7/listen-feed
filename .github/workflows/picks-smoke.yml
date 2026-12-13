@@ -28,3 +28,17 @@ jobs:
           for back in (1, 2):
               picks.preview(day=today - datetime.timedelta(days=back))
           PY
+      - name: Saturday post structure
+        run: |
+          python3 - <<'PY'
+          import sys, re, datetime, html
+          sys.path.insert(0, "tools")
+          import picks
+          from readaloud import http_get
+          status, xml = http_get(picks.FEED_URL)
+          body = picks.alacarte_from_feed(xml, datetime.date(2026, 12, 12))
+          print("chars", len(body))
+          for m in re.finditer(r"<h[1-4][^>]*>(.*?)</h[1-4]>", body, re.S):
+              print("HEADING", re.sub("<[^>]+>", "", m.group(1)).strip())
+          print(re.sub(r"\s+", " ", body)[:6000])
+          PY

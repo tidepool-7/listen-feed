@@ -165,7 +165,7 @@ class _SectionLinks(HTMLParser):
                 self.entries.append({
                     "url": self.p_first_link[0].strip(),
                     "title": title.strip(" .:"),
-                    "blurb": blurb.strip(" .:-|"),
+                    "blurb": blurb.strip(" .,;:-|—–"),
                 })
 
     def handle_data(self, data):
