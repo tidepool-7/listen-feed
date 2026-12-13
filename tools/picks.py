@@ -262,7 +262,10 @@ def reply_numbers(body, top=MAX_PICKS):
         stripped = line.strip()
         if stripped.startswith(">"):
             break
-        if re.match(r"^On .+wrote:$", stripped) or stripped.startswith("-----"):
+        # Quote headers, wrapped or not: "On Mon, Dec 14, 2026 at 6:40 AM ... wrote:"
+        if re.match(r"^On\b.*(\b\d{4}\b|wrote:)", stripped) or stripped.startswith("-----"):
+            break
+        if stripped.lower().startswith(("sent from my", "get outlook")):
             break
         if PICKS_PREFIX.lower() in stripped.lower():
             break

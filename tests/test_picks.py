@@ -116,6 +116,9 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(picks.reply_numbers(reply), [1, 3])
         self.assertEqual(picks.reply_numbers("> 1. quoted only"), [])
         self.assertEqual(picks.reply_numbers("99 and 0 and 2"), [2])
+        wrapped = "2\n\nSent from my iPhone\n\nOn Mon, Dec 14, 2026 at 6:40 AM Me <\nowner@example.com> wrote:\n"
+        self.assertEqual(picks.reply_numbers(wrapped), [2])
+        self.assertEqual(picks.reply_numbers("4\nOn Dec 14, 2026, at 6:40 AM, Me wrote:\n> 1."), [4])
 
 
 class ShortenTests(unittest.TestCase):
