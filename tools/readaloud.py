@@ -95,8 +95,25 @@ def _local(tag):
     return tag.rsplit("}", 1)[-1] if tag else ""
 
 
-def html_to_text(fragment):
+_HEADING = re.compile(r"(?is)<h([1-6])\b[^>]*>(.*?)</h\1\s*>")
+
+
+def _heading_line(match):
+    """A heading on its own line, ending in a stop so the voice pauses after it."""
+    inner = re.sub(r"(?s)<[^>]+>", " ", match.group(2))
+    inner = re.sub(r"\s+", " ", inner).strip()
+    if not inner:
+        return "\n\n"
+    if inner[-1] not in ".!?:":
+        inner += "."
+    return "\n\n" + inner + "\n\n"
+
+
+def html_to_text(fragment, headings=False):
+    """Plain text from HTML. headings=True puts each heading on its own line."""
     fragment = re.sub(r"(?is)<script\b.*?</script>", " ", fragment or "")
+    if headings:
+        fragment = _HEADING.sub(_heading_line, fragment)
     fragment = re.sub(r"(?is)<style\b.*?</style>", " ", fragment or "")
     fragment = re.sub(r"(?i)<br\s*/?>", "\n", fragment)
     fragment = re.sub(r"(?i)</p>", "\n\n", fragment)
@@ -142,7 +159,7 @@ def parse_rss(xml_text, source):
                 except (TypeError, ValueError, OverflowError):
                     published = 0
             elif name in ("encoded", "description"):
-                candidate = html_to_text("".join(child.itertext()))
+                candidate = html_to_text("".join(child.itertext()), headings=True)
                 if len(candidate) > len(body):
                     body = candidate
         link = canonical_url(link)
@@ -251,12 +268,12 @@ def article_from_html(html):
     for needle in ("entry-content", "article-body", "article-body-commercial-selector"):
         chunk = extract_div(html, needle)
         if chunk:
-            text = html_to_text(chunk)
+            text = html_to_text(chunk, headings=True)
             if len(text) >= 200:
                 return _cut_boilerplate(text)
     article = re.search(r"(?is)<article\b[^>]*>(.*?)</article>", html or "")
     if article:
-        text = html_to_text(article.group(1))
+        text = html_to_text(article.group(1), headings=True)
         if len(text) >= 200:
             return _cut_boilerplate(text)
     return ""

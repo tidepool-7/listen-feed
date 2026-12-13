@@ -16,7 +16,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from audio import AudioError, preflight, synthesize_listen, synthesize_script
+from audio import AudioError, preflight, readaloud_tts, synthesize_listen, synthesize_script
 from feed_readaloud import add_title as add_read_title
 from feed_readaloud import build as build_read_feed
 from feed_readaloud import record_source as record_read_source
@@ -998,7 +998,7 @@ def _run_readaloud(options, gmail, fetch, tts, seen, stats, notes, email_items, 
             slug = slugify(item.title + " " + item.identity[:6])
             dest = os.path.join(dest_dir, slug + ".mp3")
         try:
-            synthesize_script(script, dest, tts=tts)
+            synthesize_script(script, dest, tts=tts or readaloud_tts)
             add_read_title(ROOT, secret, slug, item.title)
             record_read_source(ROOT, secret, slug, item.url)
             build_read_feed(ROOT, secret, BASE)
