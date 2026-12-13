@@ -25,6 +25,8 @@ POST = """
 <hr />
 <p><a href="https://blog.example.net/fathers"><strong>Fathers at the Table</strong></a>: short and helpful.</p>
 <p><strong><a href="https://www.example.org/on-patience/">On Patience in Hard Seasons</a></strong> Duplicate.</p>
+<h2>What I&#8217;m Enjoying</h2>
+<p><strong><a href="https://music.example.com/album">An Album</a></strong> Lovely.</p>
 <h2>Top Content</h2>
 <p><strong><a href="https://store.example.com/book">A Book</a></strong> Not a pick.</p>
 """
@@ -86,7 +88,7 @@ class ParseTests(unittest.TestCase):
     def test_only_recommended_reading_and_no_challies_or_sponsor(self):
         got = picks.parse_picks(POST)
         self.assertEqual([p["title"] for p in got], [
-            "On Patience in Hard Seasons", "What Screens Did to Us", "Fathers at the Table"])
+            "On Patience in Hard Seasons", "What Screens Did to Us", "Fathers at the Table", "An Album"])
         self.assertEqual(got[0]["site"], "example.org")
         self.assertFalse(got[0]["paywall"])
         self.assertTrue(got[1]["paywall"])
@@ -118,7 +120,7 @@ class JobTests(unittest.TestCase):
         gmail = FakeGmail()
         fetch = lambda url: (200, FEED)
         line = picks.run_post(gmail, fetch, date(2026, 12, 14))
-        self.assertEqual(line, "picks: filed 3 picks")
+        self.assertEqual(line, "picks: filed 4 picks")
         self.assertEqual(gmail.filed[0]["Subject"], "Read-aloud picks: Dec 14")
         self.assertEqual(gmail.filed[0].mailbox, "Challies picks")
         self.assertEqual(gmail.filed[0]["To"], "owner@example.com")

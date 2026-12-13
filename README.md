@@ -120,7 +120,7 @@ Each item is the article text, spoken directly, with one intro line: title, sour
 
 `tools/picks.py` and `.github/workflows/picks.yml` turn Challies "A La Carte" into a short list you answer by reply. No AI runs, so it costs nothing.
 
-1. Each morning, Monday to Saturday, it reads the Recommended Reading links from that day's A La Carte post in the Challies feed. It skips Challies' own posts and sponsor lines, and marks big news sites as "maybe paywalled".
+1. Each morning, Monday to Saturday, it reads the Recommended Reading, Reader Recommendations and What I'm Enjoying links from that day's A La Carte post in the Challies feed. It skips Challies' own posts and sponsor lines, and marks big news sites as "maybe paywalled".
 2. It files one mail, "Read-aloud picks: Dec 14", under the label `Challies picks`. The mail is filed read and kept out of the inbox, so your phone does not ping.
 3. Reply to that mail with the numbers you want, like `1 3`.
 4. Within two hours, each number becomes an ordinary "Read-aloud request:" mail with just the link. The nightly run reads those like any other request. Your reply is labelled `Read-aloud-published`, so it is used once. At most 6 numbers count per reply.

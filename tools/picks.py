@@ -3,7 +3,8 @@
 Two jobs, both off unless the repository variable PICKS_ENABLED is "true":
 
   post     Read today's A La Carte post from the Challies RSS feed, keep the
-           Recommended Reading links, and file one "Read-aloud picks: Dec 14"
+           Recommended Reading, Reader Recommendations and What I'm Enjoying
+           links, and file one "Read-aloud picks: Dec 14"
            mail in this mailbox under the "Challies picks" label. It is filed
            read and out of the inbox, so the phone does not ping. One mail a
            day at most.
@@ -34,7 +35,7 @@ PICKS_LABEL = "Challies picks"
 PICKS_PREFIX = "Read-aloud picks:"
 REQUEST_PREFIX = "Read-aloud request:"
 DONE_LABEL = "Read-aloud-published"
-SECTIONS = ("recommended reading",)
+SECTIONS = ("recommended reading", "reader recommendations", "enjoying")
 MAX_PICKS = 10
 BLURB_WORDS = 14
 MAX_REPLY_PICKS = 6
@@ -218,7 +219,7 @@ def parse_picks(post_html, sections=SECTIONS, limit=MAX_PICKS):
 
 
 def picks_body(picks):
-    lines = ["Today's picks from Challies A La Carte (Recommended Reading).", ""]
+    lines = ["Today's picks from Challies A La Carte.", ""]
     for number, pick in enumerate(picks, 1):
         note = " (maybe paywalled)" if pick["paywall"] else ""
         lines.append(f"{number}. {pick['title']} ({pick['site']}){note}")
