@@ -346,11 +346,31 @@ def run_replies(gmail, dry=False):
     return f"picks: {len(uids)} replies, {made} requests filed"
 
 
+def preview(fetch=None, day=None):
+    """Print what today's picks mail would list. Reads the public feed only."""
+    from readaloud import http_get
+    from toronto import toronto_now
+    fetch = fetch or http_get
+    day = day or toronto_now().date()
+    status, xml_text = fetch(FEED_URL)
+    print(f"feed status {status}, {len(xml_text or '')} chars")
+    post_html = alacarte_from_feed(xml_text or "", day)
+    if not post_html:
+        print(f"no A La Carte for {day} in the feed")
+        return 0
+    found = parse_picks(post_html)
+    print(f"{len(found)} picks for {short_date(day)}")
+    print(picks_body(found))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("job", choices=("post", "replies"))
+    parser.add_argument("job", choices=("post", "replies", "preview"))
     parser.add_argument("--dry-run", action="store_true")
     options = parser.parse_args(argv)
+    if options.job == "preview":
+        return preview()
     if os.environ.get("PICKS_ENABLED", "").strip().lower() != "true":
         print("picks: off (PICKS_ENABLED is not true)")
         return 0
