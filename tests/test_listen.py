@@ -1846,6 +1846,57 @@ class BulletproofTests(NightlyTests):
         self.assertEqual(os.listdir(os.path.join(self.tmp, "episodes")), [])
 
 
+class ReadAloudListeningTests(unittest.TestCase):
+    """Headings, pauses and sound for 3x listening (read-aloud feed only)."""
+
+    def test_headings_get_their_own_line_and_a_stop(self):
+        html = ("<div class='entry-content'><p>" + "Opening words here. " * 15 + "</p>"
+                "<h2>Why it <em>matters</em></h2><p>" + "Body text goes on. " * 15 + "</p>"
+                "<h3>What next?</h3><p>Last part.</p></div>")
+        text = readaloud.article_from_html(html)
+        lines = [line for line in text.split("\n") if line.strip()]
+        self.assertIn("Why it matters.", lines)
+        self.assertIn("What next?", lines)
+
+    def test_titles_do_not_gain_a_stop(self):
+        self.assertEqual(readaloud.html_to_text("<h3>A headline</h3>"), "A headline")
+
+    def test_related_heading_still_cuts_the_tail(self):
+        from clean_text import clean_article_text
+        text = "Real article sentence. " * 40 + "\n\nRelated posts.\n\nSome other post title"
+        cleaned = clean_article_text(text)
+        self.assertNotIn("Some other post", cleaned)
+        self.assertNotIn("Related posts", cleaned)
+
+    def test_readaloud_audio_settings(self):
+        import tts
+        self.assertEqual(tts.READALOUD_PARAGRAPH_PAUSE, 1.2)
+        plain = tts.encode_args("in.wav", "out.mp3")
+        polished = tts.encode_args("in.wav", "out.mp3", readaloud=True)
+        self.assertNotIn("-af", plain)
+        self.assertIn("loudnorm=I=-16", polished[polished.index("-af") + 1])
+        self.assertEqual(polished[-3:], ["-b:a", "64k", "out.mp3"])
+
+    def test_readaloud_filter_runs_in_ffmpeg(self):
+        if shutil.which("ffmpeg") is None:
+            self.skipTest("ffmpeg is not installed")
+        import tts
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = os.path.join(tmp, "in.wav")
+            out = os.path.join(tmp, "out.mp3")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=220:sample_rate=24000:duration=2", wav], check=True)
+            subprocess.run(tts.encode_args(wav, out, readaloud=True), check=True, capture_output=True)
+            self.assertGreater(os.path.getsize(out), 1000)
+
+    def test_nightly_uses_the_readaloud_voice_by_default(self):
+        import inspect
+        source = inspect.getsource(nightly._run_readaloud)
+        self.assertIn("tts=tts or readaloud_tts", source)
+        listen = inspect.getsource(nightly._one_listen)
+        self.assertNotIn("readaloud_tts", listen)
+
+
 class RetryAndPathTests(unittest.TestCase):
     def test_kokoro_dir_without_a_trailing_slash(self):
         sys.path.insert(0, os.path.join(ROOT, "tools"))

@@ -30,13 +30,16 @@ def _error_class(stderr):
     return "unknown"
 
 
-def default_tts(src, dst):
+def default_tts(src, dst, readaloud=False):
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tts.py")
+    command = [sys.executable, "-I", script, src, dst]
+    if readaloud:
+        command.append("--readaloud")
     reason = "unknown"
     for attempt in range(TTS_ATTEMPTS):
         try:
             subprocess.run(
-                [sys.executable, "-I", script, src, dst],
+                command,
                 check=True,
                 capture_output=True,
                 text=True,
@@ -52,6 +55,11 @@ def default_tts(src, dst):
                 break  # the voice is not installed; retrying cannot help
             time.sleep(5 * (attempt + 1))
     raise AudioError(f"tts failed: {reason}")
+
+
+def readaloud_tts(src, dst):
+    """The read-aloud voice: longer pauses, even loudness, light clarity EQ."""
+    default_tts(src, dst, readaloud=True)
 
 
 def preflight(tts=None):

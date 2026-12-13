@@ -15,7 +15,7 @@ import re
 _DROP_EXACT = {
     "skip to content", "skip to main content", "all articles", "menu", "search",
     "share", "share this", "share this post", "share this post:", "share this article",
-    "tweet", "save", "email", "print", "like this:", "loading…", "loading...",
+    "tweet", "save", "email", "print", "like this:", "loading…", "loading...", "loading",
     "reply", "prev", "next", "previous article", "next article", "read more",
     "advertisement", "sponsored", "ad", "subscribe", "subscribe now", "sign up",
     "view in browser", "view this email in your browser", "view online",
@@ -51,8 +51,12 @@ _TAIL_PATTERNS = [
 
 
 def _norm(line):
-    """Trim stray bullets, bars and colons at either end."""
-    return re.sub(r"^[\s\u2022\u00b7|]+|[\s\u2022\u00b7|:]+$", "", line or "")
+    """Trim stray bullets, bars, colons and full stops at either end.
+
+    Headings now end in a full stop (so the voice pauses), and "Related posts."
+    must still count as "Related posts".
+    """
+    return re.sub(r"^[\s\u2022\u00b7|]+|[\s\u2022\u00b7|:.]+$", "", line or "")
 
 
 def _is_nav_line(line):
