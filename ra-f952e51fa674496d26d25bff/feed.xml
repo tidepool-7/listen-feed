@@ -13,6 +13,24 @@
 <image><url>https://tidepool-7.github.io/listen-feed/cover-readaloud.jpg</url><title>Andrew's Read-Aloud</title><link>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/</link></image>
 <itunes:category text="Society &amp; Culture"/>
 <item>
+<title>Christopher Perrins obituary</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/christopher-perrins-obituary.mp3" length="405740" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-christopher-perrins-obituary</guid>
+<pubDate>Tue, 15 Dec 2026 17:06:44 -0000</pubDate>
+<itunes:duration>50</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
+<title>Jeremy Conway obituary</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/jeremy-conway-obituary.mp3" length="499436" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-jeremy-conway-obituary</guid>
+<pubDate>Tue, 15 Dec 2026 17:06:21 -0000</pubDate>
+<itunes:duration>62</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
 <title>By Means of the Word</title>
 <description>A read-aloud episode.</description>
 <enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/by-means-of-the-word.mp3" length="4798508" type="audio/mpeg"/>
