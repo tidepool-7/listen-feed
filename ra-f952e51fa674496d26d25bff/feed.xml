@@ -13,6 +13,15 @@
 <image><url>https://tidepool-7.github.io/listen-feed/cover-readaloud.jpg</url><title>Andrew's Read-Aloud</title><link>https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/</link></image>
 <itunes:category text="Society &amp; Culture"/>
 <item>
+<title>By Means of the Word</title>
+<description>A read-aloud episode.</description>
+<enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/by-means-of-the-word.mp3" length="4798508" type="audio/mpeg"/>
+<guid isPermaLink="false">readaloud-by-means-of-the-word</guid>
+<pubDate>Tue, 15 Dec 2026 12:50:16 -0000</pubDate>
+<itunes:duration>599</itunes:duration>
+<itunes:block>Yes</itunes:block>
+</item>
+<item>
 <title>Letter: Sir Michael Caine obituary</title>
 <description>A read-aloud episode.</description>
 <enclosure url="https://tidepool-7.github.io/listen-feed/ra-f952e51fa674496d26d25bff/episodes/letter-sir-michael-caine-obituary.mp3" length="394604" type="audio/mpeg"/>
